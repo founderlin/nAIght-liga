@@ -25,11 +25,11 @@
       "awayId": "baseline-bank",
       "score": [
         0,
-        0
+        5
       ],
-      "winnerId": null,
-      "replaySha256": "13495d64fc7a8ad58d48842c353261729535f66058402554316cd184ac021059",
-      "drama": 10
+      "winnerId": "baseline-bank",
+      "replaySha256": "7fc759269648242309e4131c0e42b52620c2b1210450d441fad383ef46d0a514",
+      "drama": 52
     },
     {
       "matchId": "football_league_baseline-press_vs_baseline-possess",
@@ -41,8 +41,8 @@
         0
       ],
       "winnerId": "baseline-press",
-      "replaySha256": "f45f8e21fe2edf8fcdad9fcd97bf033fa1a64986a0bb0c95e4361020c98a1cfd",
-      "drama": 40
+      "replaySha256": "5bb9e77fac40c9f83c25132eb2c56f6fb3895fbee0a62db3c898d625a66a50d6",
+      "drama": 52
     },
     {
       "matchId": "football_league_baseline-press_vs_baseline-rotate",
@@ -50,12 +50,12 @@
       "homeId": "baseline-press",
       "awayId": "baseline-rotate",
       "score": [
-        1,
-        0
+        2,
+        3
       ],
-      "winnerId": "baseline-press",
-      "replaySha256": "db00ea9babeae1987d4d48dd7f6d2f71f5b0588dc933d5f6e7eb2277f29b255d",
-      "drama": 10
+      "winnerId": "baseline-rotate",
+      "replaySha256": "c7a773f5fc79edb8fb6f083e4d1dbc539675acd51da67892a720b6b6849658ca",
+      "drama": 52
     },
     {
       "matchId": "football_league_baseline-press_vs_baseline-direct",
@@ -67,7 +67,7 @@
         5
       ],
       "winnerId": "baseline-direct",
-      "replaySha256": "74de0a51c64f329952ee22cc848e1f96bd4d7e90f2166ff9dc44183fc2302907",
+      "replaySha256": "9dc7ef30bdea9d83dd37990a3e60b02dd43da9bcfd986d83a96a50166f6dea62",
       "drama": 50
     },
     {
@@ -76,12 +76,12 @@
       "homeId": "baseline-counter",
       "awayId": "baseline-bank",
       "score": [
-        0,
+        1,
         0
       ],
-      "winnerId": null,
-      "replaySha256": "aae65e34ee04d13fc655efc96c137841741ab6d9482fc56e7393eaf9a156fa61",
-      "drama": 1
+      "winnerId": "baseline-counter",
+      "replaySha256": "f0507508ca989c29f81afb8cdd5be491e0b250be650bd457914c8c91a3d57216",
+      "drama": 20
     },
     {
       "matchId": "football_league_baseline-counter_vs_baseline-possess",
@@ -89,12 +89,12 @@
       "homeId": "baseline-counter",
       "awayId": "baseline-possess",
       "score": [
-        5,
-        0
+        0,
+        5
       ],
-      "winnerId": "baseline-counter",
-      "replaySha256": "922f63f6b51c38f83e49e166f7046a0c23f1ae5545128c7006e8842ceb666d28",
-      "drama": 40
+      "winnerId": "baseline-possess",
+      "replaySha256": "5f7c7686d796b1f8276a87a956d14eaf99bc052b4cffeea2add3ac10808f6ccd",
+      "drama": 52
     },
     {
       "matchId": "football_league_baseline-counter_vs_baseline-rotate",
@@ -102,12 +102,12 @@
       "homeId": "baseline-counter",
       "awayId": "baseline-rotate",
       "score": [
-        4,
-        0
+        2,
+        4
       ],
-      "winnerId": "baseline-counter",
-      "replaySha256": "cef5b37a37135ad445710523362056280abc82f27540d9714a94224c65447742",
-      "drama": 42
+      "winnerId": "baseline-rotate",
+      "replaySha256": "ffe08265c545cd7ecceb2d368349040ae10bc1e02104cef2c89e89533cd7c551",
+      "drama": 60
     },
     {
       "matchId": "football_league_baseline-counter_vs_baseline-direct",
@@ -115,12 +115,12 @@
       "homeId": "baseline-counter",
       "awayId": "baseline-direct",
       "score": [
-        0,
-        5
+        2,
+        0
       ],
-      "winnerId": "baseline-direct",
-      "replaySha256": "2710de8328f0878c46fb73a8d45ea1c0a730bc1437d33268458db0856a919e26",
-      "drama": 40
+      "winnerId": "baseline-counter",
+      "replaySha256": "d3eeb55aef5be4b7a3d0772b9b9e944dbcf22ef7d3745bdc66d61601d7e1567f",
+      "drama": 20
     },
     {
       "matchId": "football_league_baseline-bank_vs_baseline-possess",
@@ -129,11 +129,11 @@
       "awayId": "baseline-possess",
       "score": [
         0,
-        0
+        3
       ],
-      "winnerId": null,
-      "replaySha256": "76eaf2240c6276e0ce0dd3d0050207f571f72e27eac783b91f25f9fa74bb4ad2",
-      "drama": 9
+      "winnerId": "baseline-possess",
+      "replaySha256": "e5567bdc6b47e3411b05edbfb2ddc818e6c2ad65ce418e62983dee8986b6c6ad",
+      "drama": 36
     },
     {
       "matchId": "football_league_baseline-bank_vs_baseline-rotate",
@@ -145,8 +145,8 @@
         0
       ],
       "winnerId": null,
-      "replaySha256": "ba83bfadec5721394a03158dab05953a90754a386125b5591f67f6e635e90b46",
-      "drama": 0
+      "replaySha256": "abb240a6e0e8d9e63c931a58bd1c10e152ab5a664e65b3ecd201236b59daaf68",
+      "drama": 12
     },
     {
       "matchId": "football_league_baseline-bank_vs_baseline-direct",
@@ -158,7 +158,7 @@
         5
       ],
       "winnerId": "baseline-direct",
-      "replaySha256": "7a0a820034b4e045be3f339f6ca8af137c20f19aa060ab56e16ee1604751b999",
+      "replaySha256": "01df22bf26ea83b7ebb76c882c13ccfbc42f85775894934609e2b0dd57774ac9",
       "drama": 50
     },
     {
@@ -167,12 +167,12 @@
       "homeId": "baseline-possess",
       "awayId": "baseline-rotate",
       "score": [
-        0,
-        0
+        1,
+        4
       ],
-      "winnerId": null,
-      "replaySha256": "fe1b253ca23d31648965b115ed7b68fbba0712c226925f39c91234f2bfc7014f",
-      "drama": 0
+      "winnerId": "baseline-rotate",
+      "replaySha256": "c8a4cd1de6ccd041ea0276c6aa8fc6652d3efcb5dd1848c323d1a582f644b37d",
+      "drama": 52
     },
     {
       "matchId": "football_league_baseline-possess_vs_baseline-direct",
@@ -180,12 +180,12 @@
       "homeId": "baseline-possess",
       "awayId": "baseline-direct",
       "score": [
-        0,
-        5
+        3,
+        0
       ],
-      "winnerId": "baseline-direct",
-      "replaySha256": "e75b65bfb6abc2a1c7ef0fa8f6306be9b56a3048e5a7a01e15d5e3efa62ab7e4",
-      "drama": 40
+      "winnerId": "baseline-possess",
+      "replaySha256": "af97d211f7b5be273729967e0d88c730694bc7118b1f3afe618d5ec86e877e1c",
+      "drama": 24
     },
     {
       "matchId": "football_league_baseline-rotate_vs_baseline-direct",
@@ -194,72 +194,54 @@
       "awayId": "baseline-direct",
       "score": [
         0,
-        1
+        5
       ],
       "winnerId": "baseline-direct",
-      "replaySha256": "ae72c9bb2d52393751f99f30334a6ce4379f5009bd8f02310b2c9ec3fb1fa1fe",
-      "drama": 9
+      "replaySha256": "39abf99882be02673170a74f6572fd6f2d5abd60ba100f4b55d09ebac5dc3c4f",
+      "drama": 40
     },
     {
       "matchId": "football_bo5_r1",
       "seed": 2026122401,
-      "replaySha256": "5868cea375ccacfb86f4ad1199b92e3fe9228dd5d1c170a5094967390a6b2d04",
+      "replaySha256": "0c19779138511967576b36e05471f05058fc5c453a3774b6b30865274f813504",
       "score": [
         5,
-        0
+        1
       ],
-      "winnerId": "baseline-direct"
+      "winnerId": "baseline-rotate"
     },
     {
       "matchId": "football_bo5_r2",
       "seed": 2026122402,
-      "replaySha256": "bd12a3a45df3ef89c5122540f3335bad2b6f522b848c2f89509365325085302e",
+      "replaySha256": "d892477959827c7365729b8d1dcb828e0ace850f741ec81d16a0a322b04d3352",
       "score": [
         5,
-        0
+        1
       ],
-      "winnerId": "baseline-direct"
+      "winnerId": "baseline-rotate"
     },
     {
       "matchId": "football_bo5_r3",
       "seed": 2026122403,
-      "replaySha256": "7182636f02aa47fa89acce967ce08fd4d19edc3eabf474e4373d2f190758b329",
+      "replaySha256": "6d71043fa04d3c70eaef6d1be1d7ac654c012177ed30791886043dc6a16774b9",
       "score": [
         5,
-        0
+        1
       ],
-      "winnerId": "baseline-direct"
+      "winnerId": "baseline-rotate"
     },
     {
       "matchId": "football_koth_b1",
-      "replaySha256": "638866f6ae0d7fccfbfac41ee0e9005aba4b0228cf5379ebd10ad66aea933d0c",
+      "replaySha256": "6d8dd988c742b5630cca3e2840ac70069aeafa81e5cab6b9f08657034e744130",
       "score": [
         0,
-        0
+        5
       ],
-      "winnerId": null
+      "winnerId": "baseline-bank"
     },
     {
       "matchId": "football_koth_b2",
-      "replaySha256": "3ba497b1cd88db796746ad3b6f797571d755700692ef6e441b4f87ed11db5477",
-      "score": [
-        4,
-        0
-      ],
-      "winnerId": "baseline-possess"
-    },
-    {
-      "matchId": "football_koth_b3",
-      "replaySha256": "1ed8547d5d9ef29a7f780f1d786acd9fc2e6e0d170e6b37016584a0be837854a",
-      "score": [
-        0,
-        4
-      ],
-      "winnerId": "baseline-press"
-    },
-    {
-      "matchId": "football_koth_b4",
-      "replaySha256": "17f5ba6c903136caab10c0928658d8f31b25ee87aa8eb808a7ebb4e8e94267c9",
+      "replaySha256": "b27443ade9746fd5fd15abca9fb6b44e0c297a5da92bad58d15a0e9d6e8afbfd",
       "score": [
         0,
         5
@@ -267,14 +249,32 @@
       "winnerId": "baseline-counter"
     },
     {
-      "matchId": "football_koth_b5",
-      "replaySha256": "a667cdc947c6339a1ff46c18e0ca66cbccf85339e6315ce589d18f67a421d19f",
+      "matchId": "football_koth_b3",
+      "replaySha256": "c763fe7014bb1fe7a86499fde196fcebd9dd458e5081e1fd4f1e1b3be62a4b27",
+      "score": [
+        2,
+        0
+      ],
+      "winnerId": "baseline-counter"
+    },
+    {
+      "matchId": "football_koth_b4",
+      "replaySha256": "2f8d4d9ad6ec02300fb7866ad588efe9c1ba46f332be056e74b5699460cd8283",
       "score": [
         0,
         5
       ],
-      "winnerId": "baseline-direct"
+      "winnerId": "baseline-possess"
+    },
+    {
+      "matchId": "football_koth_b5",
+      "replaySha256": "10c76657dd4787b5a764d51505d8e8fee53ff34c0b13dd117716eddaf614db33",
+      "score": [
+        1,
+        4
+      ],
+      "winnerId": "baseline-rotate"
     }
   ],
-  "exportedAt": "2026-12-22T14:32:24.460Z"
+  "exportedAt": "2026-12-22T14:41:28.568Z"
 }

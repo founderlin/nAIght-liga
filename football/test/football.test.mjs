@@ -10,6 +10,7 @@ import {
   FootballMatchEngine,
   buildCageWalls,
   resolveCage,
+  containBallInCage,
 } from '../src/physics.mjs';
 import { BotSandbox, staticCheckBotCode } from '../src/sandbox.mjs';
 import { loadBaselineParticipants, runSandboxMatch } from '../src/match-runner.mjs';
@@ -95,6 +96,20 @@ test('(c) a banked shot records a wall bounce', () => {
   }
   assert.ok(engine.events.some((e) => e.type === 'wall_bounce'), 'top wall should bounce the ball');
   assert.ok(engine.ball.vy > 0, 'vertical velocity should reverse off the top wall');
+});
+
+test('(c2) a ball driven through a bevel corner is contained inside the cage', () => {
+  const ball = { x: 1004, y: 573, vx: 288, vy: 193 };
+  containBallInCage(ball, ARENA_CONFIG);
+  assert.ok(ball.x <= ARENA_CONFIG.arenaWidth - ARENA_CONFIG.ballRadius + 0.01, `ball escaped x=${ball.x}`);
+  assert.ok(ball.y <= ARENA_CONFIG.arenaHeight - ARENA_CONFIG.ballRadius + 0.01, `ball escaped y=${ball.y}`);
+  const insideBevel = ARENA_CONFIG.arenaWidth - ball.x + (ARENA_CONFIG.arenaHeight - ball.y) - ARENA_CONFIG.bevel;
+  assert.ok(insideBevel >= ARENA_CONFIG.ballRadius - 0.05, `ball outside bevel ${insideBevel}`);
+
+  const mouth = { x: ARENA_CONFIG.arenaWidth - 4, y: ARENA_CONFIG.arenaHeight / 2, vx: 220, vy: 0 };
+  containBallInCage(mouth, ARENA_CONFIG);
+  assert.ok(mouth.x > ARENA_CONFIG.arenaWidth - 8, `goal-mouth shot was clamped back to ${mouth.x}`);
+  assert.ok(mouth.vx > 0, 'goal-mouth shot should keep moving into the net');
 });
 
 test('(d) hardened sandbox rejects constructor escape and keeps baselines labeled', async () => {

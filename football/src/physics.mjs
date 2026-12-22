@@ -244,6 +244,88 @@ export function resolveCage(body, radius, cage, config = ARENA_CONFIG, { bounce 
   return bounced;
 }
 
+function ballInGoalMouth(ball, config) {
+  const gy0 = config.arenaHeight / 2 - config.goalHalf;
+  const gy1 = config.arenaHeight / 2 + config.goalHalf;
+  if (ball.y < gy0 || ball.y > gy1) return false;
+  return ball.x < 0 || ball.x > config.arenaWidth;
+}
+
+export function containBallInCage(ball, config = ARENA_CONFIG) {
+  const r = config.ballRadius;
+  const W = config.arenaWidth;
+  const H = config.arenaHeight;
+  const B = config.bevel;
+  let bounced = false;
+
+  if (ballInGoalMouth(ball, config)) {
+    const gy0 = H / 2 - config.goalHalf + r * 0.2;
+    const gy1 = H / 2 + config.goalHalf - r * 0.2;
+    if (ball.y < gy0) {
+      ball.y = gy0;
+      if (ball.vy < 0) ball.vy *= -0.82;
+      bounced = true;
+    } else if (ball.y > gy1) {
+      ball.y = gy1;
+      if (ball.vy > 0) ball.vy *= -0.82;
+      bounced = true;
+    }
+    if (ball.x < -config.goalDepth) {
+      ball.x = -config.goalDepth;
+      if (ball.vx < 0) ball.vx *= -0.82;
+      bounced = true;
+    } else if (ball.x > W + config.goalDepth) {
+      ball.x = W + config.goalDepth;
+      if (ball.vx > 0) ball.vx *= -0.82;
+      bounced = true;
+    }
+    return bounced;
+  }
+
+  if (ball.y < r) {
+    ball.y = r;
+    if (ball.vy < 0) ball.vy *= -0.82;
+    bounced = true;
+  } else if (ball.y > H - r) {
+    ball.y = H - r;
+    if (ball.vy > 0) ball.vy *= -0.82;
+    bounced = true;
+  }
+  const gy0 = H / 2 - config.goalHalf;
+  const gy1 = H / 2 + config.goalHalf;
+  const inMouthY = ball.y >= gy0 && ball.y <= gy1;
+  if (!inMouthY && ball.x < r) {
+    ball.x = r;
+    if (ball.vx < 0) ball.vx *= -0.82;
+    bounced = true;
+  } else if (!inMouthY && ball.x > W - r) {
+    ball.x = W - r;
+    if (ball.vx > 0) ball.vx *= -0.82;
+    bounced = true;
+  }
+
+  const bevels = [
+    { inside: ball.x + ball.y - B, nx: Math.SQRT1_2, ny: Math.SQRT1_2 },
+    { inside: W - ball.x + ball.y - B, nx: -Math.SQRT1_2, ny: Math.SQRT1_2 },
+    { inside: ball.x + (H - ball.y) - B, nx: Math.SQRT1_2, ny: -Math.SQRT1_2 },
+    { inside: W - ball.x + (H - ball.y) - B, nx: -Math.SQRT1_2, ny: -Math.SQRT1_2 },
+  ];
+  for (const bevel of bevels) {
+    if (bevel.inside < r) {
+      const push = r - bevel.inside;
+      ball.x += bevel.nx * push;
+      ball.y += bevel.ny * push;
+      const vDotN = (ball.vx || 0) * bevel.nx + (ball.vy || 0) * bevel.ny;
+      if (vDotN < 0) {
+        ball.vx -= 1.82 * vDotN * bevel.nx;
+        ball.vy -= 1.82 * vDotN * bevel.ny;
+      }
+      bounced = true;
+    }
+  }
+  return bounced;
+}
+
 function reflectVelocity(vx, vy, nx, ny, restitution = 0.82) {
   const vDotN = vx * nx + vy * ny;
   if (vDotN >= 0) return { vx, vy };
@@ -627,7 +709,9 @@ export class FootballMatchEngine {
       this.ball.y = owner.y + Math.sin(owner.facing) * hold;
       this.ball.vx = owner.vx;
       this.ball.vy = owner.vy;
-      if (resolveCage(this.ball, this.config.ballRadius, this.cage, this.config, { bounce: true, allowGoalMouth: true })) {
+      const hitWall = resolveCage(this.ball, this.config.ballRadius, this.cage, this.config, { bounce: true, allowGoalMouth: true });
+      const contained = containBallInCage(this.ball, this.config);
+      if (hitWall || contained) {
         this._noteWallBounce();
       } else {
         this.wallBounceLatch = false;
@@ -731,7 +815,9 @@ export class FootballMatchEngine {
     this.ball.vy *= this.config.ballFriction;
     this.ball.x += this.ball.vx * dt;
     this.ball.y += this.ball.vy * dt;
-    if (resolveCage(this.ball, this.config.ballRadius, this.cage, this.config, { bounce: true, allowGoalMouth: true })) {
+    const hitWall = resolveCage(this.ball, this.config.ballRadius, this.cage, this.config, { bounce: true, allowGoalMouth: true });
+    const contained = containBallInCage(this.ball, this.config);
+    if (hitWall || contained) {
       this._noteWallBounce();
     } else {
       this.wallBounceLatch = false;

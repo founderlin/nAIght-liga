@@ -36,10 +36,17 @@ export function decide(state) {
       continue;
     }
     if (p.hasBall) {
-      act.kick = true;
-      act.kickDx = goalX - p.x;
-      act.kickDy = (goalY - p.y) * 0.15;
-      act.kickPower = Math.abs(goalX - p.x) > 320 ? 0.98 : 0.9;
+      const distGoal = Math.abs(goalX - p.x);
+      if (distGoal < 520) {
+        act.kick = true;
+        act.kickDx = goalX - p.x;
+        act.kickDy = (goalY - p.y) * 0.12;
+        act.kickPower = distGoal > 320 ? 0.94 : 0.88;
+      } else {
+        const drive = toward(p, goalX, goalY + (i - 1) * 16);
+        act.mx = drive.mx;
+        act.my = drive.my;
+      }
     } else if (i === hunter) {
       const chase = toward(p, ball.x, ball.y);
       act.mx = chase.mx;

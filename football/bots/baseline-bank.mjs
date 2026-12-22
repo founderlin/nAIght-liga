@@ -30,29 +30,36 @@ export function decide(state) {
   const actions = [];
   for (let i = 0; i < 3; i++) {
     const p = me[i];
-    const act = { mx: 0, my: 0, kick: false, kickDx: 0, kickDy: 0, kickPower: 0.8, tackle: false };
+    const act = { mx: 0, my: 0, kick: false, kickDx: 0, kickDy: 0, kickPower: 0.84, tackle: false };
     if (state.freeze) {
       actions.push(act);
       continue;
     }
     if (p.hasBall) {
       const distGoal = Math.abs(goalX - p.x);
-      const wide = Math.abs(p.y - goalY) > 70;
-      if (distGoal < 300 && wide) {
-        const wallY = p.y < goalY ? 18 : state.cage.height - 18;
+      const wide = Math.abs(p.y - goalY) > 58;
+        const wallY = p.y < goalY ? 36 : state.cage.height - 36;
+      if (distGoal < 340 && wide) {
         act.kick = true;
         act.kickDx = goalX - p.x;
         act.kickDy = wallY - p.y;
-        act.kickPower = 0.9;
-      } else if (distGoal < 220) {
+        act.kickPower = 0.92;
+      } else if (distGoal < 230) {
         act.kick = true;
         act.kickDx = goalX - p.x;
-        act.kickDy = (goalY - p.y) * 0.2;
-        act.kickPower = 0.88;
+        act.kickDy = (goalY - p.y) * 0.18;
+        act.kickPower = 0.9;
       } else {
-        const drive = toward(p, goalX, p.y < goalY ? 90 : state.cage.height - 90);
+        const wingY = p.y < goalY ? 86 : state.cage.height - 86;
+        const drive = toward(p, goalX - attack * 40, wingY);
         act.mx = drive.mx;
         act.my = drive.my;
+        if (distGoal < 420 && wide) {
+          act.kick = true;
+          act.kickDx = goalX - p.x;
+          act.kickDy = wallY - p.y;
+          act.kickPower = 0.88;
+        }
       }
     } else if (i === hunter) {
       const chase = toward(p, ball.x, ball.y);
@@ -61,9 +68,13 @@ export function decide(state) {
       const carrier = foes.find((f) => f.hasBall);
       if (carrier && dist(p, carrier) < 28) act.tackle = true;
     } else {
-      const hold = toward(p, attack > 0 ? Math.min(state.cage.width - 70, ball.x + 50) : Math.max(70, ball.x - 50), i === 0 ? 100 : state.cage.height - 100);
+      const holdY = i === 0 ? 96 : state.cage.height - 96;
+      const holdX = attack > 0 ? Math.min(state.cage.width - 80, ball.x + 70) : Math.max(80, ball.x - 70);
+      const hold = toward(p, holdX, holdY);
       act.mx = hold.mx;
       act.my = hold.my;
+      const carrier = foes.find((f) => f.hasBall);
+      if (carrier && dist(p, carrier) < 26) act.tackle = true;
     }
     actions.push(act);
   }
