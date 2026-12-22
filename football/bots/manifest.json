@@ -9,7 +9,7 @@
       "isBaseline": true,
       "displayName": "Baseline Press",
       "fullName": "Baseline Press Sparring",
-      "colorHex": "#2563EB",
+      "colorHex": "#FEDD06",
       "logoKey": "generic",
       "file": "bots/baseline-press.mjs",
       "evalMode": "baseline"
@@ -20,7 +20,7 @@
       "isBaseline": true,
       "displayName": "Baseline Counter",
       "fullName": "Baseline Counter Sparring",
-      "colorHex": "#DC2626",
+      "colorHex": "#0076BD",
       "logoKey": "generic",
       "file": "bots/baseline-counter.mjs",
       "evalMode": "baseline"

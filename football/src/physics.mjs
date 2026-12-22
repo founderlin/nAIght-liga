@@ -907,7 +907,7 @@ export class FootballMatchEngine {
         fullName: p.fullName || p.displayName || p.id,
         lab: p.lab || 'Baseline',
         isBaseline: p.isBaseline !== false,
-        colorHex: p.colorHex || (p.seat === 0 ? '#2563EB' : '#DC2626'),
+        colorHex: p.colorHex || (p.seat === 0 ? '#FEDD06' : '#0076BD'),
         logoKey: p.logoKey || 'generic',
         evalMode: p.evalMode || 'baseline',
         codeSha256: p.codeSha256 || '',

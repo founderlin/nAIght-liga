@@ -128,6 +128,16 @@ function resolveSkin(options, edl) {
   return 'board';
 }
 
+function jerseyNumberColor(hex) {
+  const raw = String(hex || '').replace('#', '');
+  if (raw.length !== 6) return '#F8FAFC';
+  const r = Number.parseInt(raw.slice(0, 2), 16);
+  const g = Number.parseInt(raw.slice(2, 4), 16);
+  const b = Number.parseInt(raw.slice(4, 6), 16);
+  const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luma > 160 ? '#111827' : '#F8FAFC';
+}
+
 export function renderFootball3v3Frame(ctx, replay, edl, frameIdx, aspect, _assets, options = {}) {
   const W = aspect.width;
   const H = aspect.height;
@@ -136,8 +146,8 @@ export function renderFootball3v3Frame(ctx, replay, edl, frameIdx, aspect, _asse
   const frame = interpolateFrame(frames, tl.sourceTick);
   const arena = replay.meta?.arena || { width: 960, height: 560, bevel: 48, goalHalf: 72, goalDepth: 28 };
   const layout = pitchLayout(aspect, arena);
-  const home = replay.participants?.[0] || { displayName: 'Home', colorHex: '#2563EB' };
-  const away = replay.participants?.[1] || { displayName: 'Away', colorHex: '#DC2626' };
+  const home = replay.participants?.[0] || { displayName: 'Home', colorHex: '#FEDD06' };
+  const away = replay.participants?.[1] || { displayName: 'Away', colorHex: '#0076BD' };
   const score = frame.score || replay.summary?.score || [0, 0];
   const palette = skinPalette(resolveSkin(options, edl));
   const view = resolveView(options, edl);
@@ -159,7 +169,7 @@ export function renderFootball3v3Frame(ctx, replay, edl, frameIdx, aspect, _asse
   const homeName = String(home.displayName || 'Home').replace(/^Baseline\s+/i, '');
   const awayName = String(away.displayName || 'Away').replace(/^Baseline\s+/i, '');
   fillRoundRect(ctx, W / 2 - 230, 24, 460, 62, 12, palette.scoreBg);
-  ctx.fillStyle = home.colorHex || '#2563EB';
+  ctx.fillStyle = home.colorHex || '#FEDD06';
   ctx.font = `700 22px ${FONT_SANS}`;
   ctx.textAlign = 'right';
   ctx.fillText(homeName, W / 2 - 42, 62);
@@ -167,7 +177,7 @@ export function renderFootball3v3Frame(ctx, replay, edl, frameIdx, aspect, _asse
   ctx.textAlign = 'center';
   ctx.font = `800 30px ${FONT_MONO}`;
   ctx.fillText(`${score[0]}  :  ${score[1]}`, W / 2, 64);
-  ctx.fillStyle = away.colorHex || '#DC2626';
+  ctx.fillStyle = away.colorHex || '#0076BD';
   ctx.textAlign = 'left';
   ctx.font = `700 22px ${FONT_SANS}`;
   ctx.fillText(awayName, W / 2 + 42, 62);
@@ -248,7 +258,7 @@ export function renderFootball3v3Frame(ctx, replay, edl, frameIdx, aspect, _asse
 
   for (const pl of frame.players || []) {
     const p = toScreen(layout, pl.x, pl.y);
-    const color = pl.team === 0 ? home.colorHex || '#2563EB' : away.colorHex || '#DC2626';
+    const color = pl.team === 0 ? home.colorHex || '#FEDD06' : away.colorHex || '#0076BD';
     const radius = 18 * layout.scale;
     ctx.beginPath();
     ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
@@ -257,7 +267,7 @@ export function renderFootball3v3Frame(ctx, replay, edl, frameIdx, aspect, _asse
     ctx.lineWidth = pl.hasBall ? 4 : 2;
     ctx.strokeStyle = pl.hasBall ? '#F59E0B' : palette.outline;
     ctx.stroke();
-    ctx.fillStyle = '#F8FAFC';
+    ctx.fillStyle = jerseyNumberColor(color);
     ctx.font = `700 16px ${FONT_SANS}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
