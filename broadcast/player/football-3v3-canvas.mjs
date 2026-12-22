@@ -225,7 +225,7 @@ export function renderFootball3v3Frame(ctx, replay, edl, frameIdx, aspect, _asse
     if (telemetry.passLine) {
       const a = toScreen(layout, telemetry.passLine.x1, telemetry.passLine.y1);
       const b = toScreen(layout, telemetry.passLine.x2, telemetry.passLine.y2);
-      ctx.strokeStyle = '#2563EB';
+      ctx.strokeStyle = '#C9A400';
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);

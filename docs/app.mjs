@@ -53,6 +53,7 @@ const dom = {
   auditSubBtns: [...document.querySelectorAll('[data-audit-sub]')],
   auditDdzPanel: document.getElementById('audit-ddz-panel'),
   auditTankPanel: document.getElementById('audit-tank-panel'),
+  auditFootballPanel: document.getElementById('audit-football-panel'),
   auditFilterModel: document.getElementById('audit-filter-model'),
   auditFilterProvider: document.getElementById('audit-filter-provider'),
   auditToggleNative: document.getElementById('audit-toggle-native'),
@@ -1158,7 +1159,7 @@ function renderFootballPrimaryInspector(resolved) {
 
   dom.railPrimary.innerHTML = `
     ${cards}
-    <p class="empty-note">最小切片只展示两队 baseline。意图按每队每帧一次 decide() 的动作标签同步，不是大模型思维链。</p>
+    <p class="empty-note">当前对阵来自 baseline 联赛。意图按每队每帧一次 decide() 的动作标签同步，不是大模型思维链。</p>
   `;
 }
 
@@ -1204,15 +1205,40 @@ function renderStandingsSection() {
 
   if (game === 'street-football-3v3') {
     dom.standingsTabs.hidden = true;
-    dom.standingsTitle.textContent = '本场数据';
-    dom.standingsDesc.textContent = '最小切片只统计这一场；完整联赛榜放到后续。';
+    const standings = lb?.standings || [];
     const rows = state.replay?.summary?.matchStats || [];
-    if (!rows.length) {
-      dom.standingsBody.innerHTML = `<p class="empty-note">暂无本场统计。</p>`;
-      return;
-    }
-    dom.standingsBody.innerHTML = `
-      <table class="data-table">
+    const leagueHtml = standings.length
+      ? `<table class="data-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>队伍</th>
+            <th>厂商</th>
+            <th>Elo</th>
+            <th>胜 / 平 / 负</th>
+            <th>进球 / 失球</th>
+            <th>源码核验</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${standings
+            .map(
+              (r) => `<tr>
+                <td><strong>${r.rank ?? '—'}</strong></td>
+                <td><span class="model-cell"><span class="color-dot" style="background:${escapeHtml(r.colorHex || '#FEDD06')}"></span>${escapeHtml(r.fullName || r.displayName)}</span></td>
+                <td>${escapeHtml(r.lab || 'Baseline')}</td>
+                <td><strong>${Math.round(r.elo ?? 1500)}</strong></td>
+                <td>${r.wins ?? 0} / ${r.draws ?? 0} / ${r.losses ?? 0}</td>
+                <td>${r.goalsFor ?? 0} / ${r.goalsAgainst ?? 0}</td>
+                <td><button type="button" class="table-action-btn" data-open-bot-code="${escapeHtml(r.id)}">查看源码</button></td>
+              </tr>`
+            )
+            .join('')}
+        </tbody>
+      </table>`
+      : `<p class="empty-note">暂无 baseline 联赛榜。</p>`;
+    const matchHtml = rows.length
+      ? `<table class="data-table">
         <thead>
           <tr>
             <th>队伍</th>
@@ -1237,8 +1263,13 @@ function renderStandingsSection() {
             )
             .join('')}
         </tbody>
-      </table>
-    `;
+      </table>`
+      : `<p class="empty-note">暂无本场统计。</p>`;
+    dom.standingsTitle.textContent = 'AI 3v3 笼式街球 · Baseline 联赛榜';
+    dom.standingsDesc.textContent = lb?.liveModelRun
+      ? '当前榜单含真实模型对局。'
+      : '当前是 baseline 循环赛、Bo5 与 KOTH 结算。真实大模型上场后会写入同一张榜。';
+    dom.standingsBody.innerHTML = `${leagueHtml}<h3 class="block-heading" style="margin-top:16px">本场数据</h3>${matchHtml}`;
     return;
   }
 
@@ -1801,6 +1832,78 @@ function renderAuditTankPanel() {
   `;
 }
 
+function renderAuditFootballPanel() {
+  if (!dom.auditFootballPanel) return;
+  const promptObj = state.auditData?.footballPrompt || {};
+  const bots = state.auditData?.footballBotsAudit?.bots || [];
+  const matches = state.auditData?.footballMatchesAudit?.matches || [];
+  const botRows = bots
+    .map(
+      (b) => `<tr>
+        <td><strong>${escapeHtml(b.displayName || b.id)}</strong></td>
+        <td>${escapeHtml(b.lab || 'Baseline')}</td>
+        <td>${b.isBaseline ? 'Baseline' : escapeHtml(b.evalMode || 'Z0')}</td>
+        <td><code>${escapeHtml(String(b.codeSha256 || '').slice(0, 14))}</code></td>
+      </tr>`
+    )
+    .join('');
+  const matchRows = matches
+    .map(
+      (m) => `<tr>
+        <td><code>${escapeHtml(m.matchId || '')}</code></td>
+        <td>${m.seed ?? '—'}</td>
+        <td>${escapeHtml((m.score || []).join(':') || '—')}</td>
+        <td><code>${escapeHtml(String(m.replaySha256 || '').slice(0, 16))}</code></td>
+      </tr>`
+    )
+    .join('');
+  const sysPrompt = promptObj.systemPrompt || '';
+  const usrPrompt = promptObj.userPrompt || '';
+  const liveNote = state.auditData?.footballBotsAudit?.liveModelRun
+    ? '本页含真实模型生成记录。'
+    : '当前审计只覆盖 baseline 源码与确定性回放哈希。Magpie 未跑通时不会伪造大模型输出。';
+  dom.auditFootballPanel.innerHTML = `
+    <div class="ledger-block" style="border-top:0;padding-top:0">
+      <h3 class="ledger-block-title">街球 decide(state) 公开提示词（Prompt Hash: <code>${escapeHtml(String(promptObj.promptHash || '').slice(0, 16) || '—')}</code>）</h3>
+      <p class="ledger-block-desc">${escapeHtml(liveNote)}</p>
+      ${
+        sysPrompt || usrPrompt
+          ? `<details class="raw-cot-details" open>
+              <summary>System Prompt（${sysPrompt.length} 字符）</summary>
+              <pre class="prompt-pre">${escapeHtml(sysPrompt)}</pre>
+            </details>
+            <details class="raw-cot-details">
+              <summary>User Prompt（${usrPrompt.length} 字符）</summary>
+              <pre class="prompt-pre">${escapeHtml(usrPrompt)}</pre>
+            </details>`
+          : `<p class="empty-note">街球提示词尚未导出。</p>`
+      }
+    </div>
+    <div class="ledger-block">
+      <h3 class="ledger-block-title">确定性对局 SHA-256 清单</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr><th>对局 ID</th><th>Seed</th><th>比分</th><th>SHA-256</th></tr>
+          </thead>
+          <tbody>${matchRows || '<tr><td colspan="4">暂无对局审计。</td></tr>'}</tbody>
+        </table>
+      </div>
+    </div>
+    <div class="ledger-block">
+      <h3 class="ledger-block-title">街球队源码审计清单</h3>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr><th>队伍</th><th>厂商</th><th>模式</th><th>SHA-256</th></tr>
+          </thead>
+          <tbody>${botRows || '<tr><td colspan="4">暂无源码审计。</td></tr>'}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
 async function switchToAudit() {
   stopPlayback();
   state.activeView = 'audit';
@@ -1823,13 +1926,16 @@ async function switchToAudit() {
 
   if (!state.auditData && state.catalog?.audit) {
     const a = state.catalog.audit;
-    const [ddzCalls, tankPrompt, tankBotsAudit, tankMatchesAudit] = await Promise.all([
+    const [ddzCalls, tankPrompt, tankBotsAudit, tankMatchesAudit, footballPrompt, footballBotsAudit, footballMatchesAudit] = await Promise.all([
       fetchJson(a.ddzCallsUrl),
       fetchJson(a.tankPromptUrl),
       fetchJson(a.tankBotsAuditUrl),
       fetchJson(a.tankMatchesAuditUrl),
+      a.footballPromptUrl ? fetchJson(a.footballPromptUrl) : Promise.resolve(null),
+      a.footballBotsAuditUrl ? fetchJson(a.footballBotsAuditUrl) : Promise.resolve(null),
+      a.footballMatchesAuditUrl ? fetchJson(a.footballMatchesAuditUrl) : Promise.resolve(null),
     ]);
-    state.auditData = { ddzCalls, tankPrompt, tankBotsAudit, tankMatchesAudit };
+    state.auditData = { ddzCalls, tankPrompt, tankBotsAudit, tankMatchesAudit, footballPrompt, footballBotsAudit, footballMatchesAudit };
 
     const models = [...new Set(ddzCalls.map((c) => c.model || c.modelId).filter(Boolean))].sort();
     dom.auditFilterModel.innerHTML =
@@ -1846,6 +1952,7 @@ async function switchToAudit() {
 
   renderAuditDdzList();
   renderAuditTankPanel();
+  renderAuditFootballPanel();
 }
 
 function showArenaView() {
@@ -2002,7 +2109,7 @@ async function loadMatch(game, matchId, initialFrame = null) {
   // Update Rail Tab labels
   dom.railTabPrimary.textContent = isFootball ? '实时决策链' : isTank ? '实时决策链' : 'AI 实时思维链';
   dom.railTabSecondary.textContent = isFootball
-    ? 'baseline 源码 (2)'
+    ? `baseline 源码 (${state.codeCardsById.size || 6})`
     : isTank
       ? `bot.js 源码 (${state.codeCards?.count || 10})`
       : '全程手顺日志';
@@ -2052,6 +2159,7 @@ async function loadMatch(game, matchId, initialFrame = null) {
     const cc = await fetchJson(gameEntry.codeCardsUrl);
     state.codeCardsById.clear();
     for (const c of cc.cards || []) state.codeCardsById.set(c.id, c);
+    dom.railTabSecondary.textContent = `baseline 源码 (${state.codeCardsById.size})`;
   }
 
   state.replay = bundle.replay;
@@ -2125,6 +2233,12 @@ function setViewMode(nextMode) {
 }
 
 function openBotCode(botId) {
+  if (state.game === 'street-football-3v3') {
+    state.selectedCodeBotId = botId;
+    renderFootballSourceDrawer();
+    setRailTab('secondary');
+    return;
+  }
   if (state.game !== 'tank-battle-royale') return;
   state.selectedCodeBotId = botId;
   renderTankCodeDrawer(botId);
@@ -2162,6 +2276,7 @@ function bindEvents() {
       for (const b of dom.auditSubBtns) b.classList.toggle('is-active', b === btn);
       dom.auditDdzPanel.hidden = state.auditSubTab !== 'ddz';
       dom.auditTankPanel.hidden = state.auditSubTab !== 'tank';
+      if (dom.auditFootballPanel) dom.auditFootballPanel.hidden = state.auditSubTab !== 'football';
     });
   }
 

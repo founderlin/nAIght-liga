@@ -31,7 +31,7 @@ function idleDecision() {
 }
 
 test('(a) same seed and same decisions produce an identical replay SHA-256', async () => {
-  const participants = loadBaselineParticipants();
+  const participants = loadBaselineParticipants(['baseline-press', 'baseline-counter']);
   const opts = { seed: 2026122201, participants, maxTicks: 360, sandboxOptions: { vmTimeoutMs: 20, hardTimeoutMs: 80 } };
   const run1 = await runSandboxMatch(opts);
   const run2 = await runSandboxMatch(opts);
@@ -108,7 +108,7 @@ export function decide(state) {
   assert.equal(check.ok, false);
 
   const teams = loadBaselineParticipants();
-  assert.equal(teams.length, 2);
+  assert.equal(teams.length, 6);
   for (const team of teams) {
     assert.equal(team.isBaseline, true);
     assert.equal(team.lab, 'Baseline');
@@ -136,7 +136,9 @@ test('(e) catalog registers the playable street-football match and prompt hash',
   const game = catalog.games['street-football-3v3'];
   assert.ok(game, 'catalog must include street-football-3v3');
   assert.equal(game.name, 'AI 3v3 笼式街球');
-  const match = game.matches.find((m) => m.id === 'football_slice_seed_2026122201');
+  assert.ok(game.leaderboardUrl, 'catalog must expose the football leaderboard');
+  assert.ok(game.matches.length >= 1);
+  const match = game.matches.find((m) => m.isFeatured) || game.matches[0];
   assert.ok(match);
   assert.equal(match.renderer, 'street-football-3v3');
   assert.equal(match.defaultSkin, 'board');
@@ -154,4 +156,49 @@ test('(e) catalog registers the playable street-football match and prompt hash',
   const prompt = JSON.parse(fs.readFileSync(path.join(REPO, 'audit/football/prompt.json'), 'utf8'));
   const hash = crypto.createHash('sha256').update(prompt.userPrompt).digest('hex');
   assert.equal(hash, prompt.promptHash);
+});
+
+test('(f) tied regulation starts golden-goal overtime and the next goal wins', () => {
+  const engine = new FootballMatchEngine({
+    seed: 21,
+    participants: [
+      { id: 'home', displayName: 'Home' },
+      { id: 'away', displayName: 'Away' },
+    ],
+    config: { ...ARENA_CONFIG, maxMatchSec: 0.05, overtimeMaxSec: 2, kickoffFreezeTicks: 0 },
+  });
+  engine.freezeTicks = 0;
+  engine.step({ home: idleDecision(), away: idleDecision() });
+  engine.step({ home: idleDecision(), away: idleDecision() });
+  engine.step({ home: idleDecision(), away: idleDecision() });
+  engine.step({ home: idleDecision(), away: idleDecision() });
+  assert.equal(engine.overtime, true);
+  assert.equal(engine.finished, false);
+  engine.ball.x = ARENA_CONFIG.arenaWidth + 4;
+  engine.ball.y = ARENA_CONFIG.arenaHeight / 2;
+  engine.ball.vx = 40;
+  engine.ball.vy = 0;
+  engine.step({ home: idleDecision(), away: idleDecision() });
+  assert.equal(engine.score[0], 1);
+  assert.equal(engine.finished, true);
+  assert.equal(engine.goldenGoal, true);
+  assert.equal(engine.winnerId, 'home');
+});
+
+test('(g) published baseline leaderboard is OpenSkill-ranked and baseline-only', () => {
+  const lbPath = path.join(REPO, 'docs/data/football/leaderboard.json');
+  assert.ok(fs.existsSync(lbPath), 'leaderboard.json must exist after the league runner');
+  const lb = JSON.parse(fs.readFileSync(lbPath, 'utf8'));
+  assert.equal(lb.game, 'street-football-3v3');
+  assert.equal(lb.ratingSystem, 'openskill-plackett-luce');
+  assert.equal(lb.baselineOnly, true);
+  assert.equal(lb.liveModelRun, false);
+  assert.ok(lb.standings.length >= 4 && lb.standings.length <= 6);
+  assert.equal(lb.standings[0].rank, 1);
+  for (const row of lb.standings) {
+    assert.equal(row.isBaseline, true);
+    assert.equal(row.lab, 'Baseline');
+  }
+  assert.ok(lb.bo5?.rounds?.length >= 1);
+  assert.ok(lb.koth?.bouts?.length >= 1);
 });

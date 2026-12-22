@@ -3,9 +3,16 @@
   "version": "1.0.0",
   "type": "module",
   "private": true,
-  "description": "Track C minimum slice: 3v3 cage street football deterministic 60fps engine, hardened sandbox, two baseline sparring teams, and one-match runner",
+  "description": "Track C: 3v3 cage street football deterministic 60fps engine, hardened sandbox, baseline league, Bo5, and KOTH",
   "scripts": {
     "test": "node --test test/football.test.mjs",
-    "run-match": "node src/match-runner.mjs"
+    "run-match": "node src/match-runner.mjs",
+    "run-league": "node src/league-runner.mjs",
+    "generate-bots": "node src/generate-bots.mjs",
+    "extract-code-cards": "node src/extract-code-cards.mjs",
+    "export-public-audit": "node src/export-public-audit.mjs"
+  },
+  "dependencies": {
+    "openskill": "^4.1.1"
   }
 }

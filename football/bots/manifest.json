@@ -1,7 +1,7 @@
 {
   "schema": "botstudio.arena-bots/1",
   "game": "street-football-3v3",
-  "count": 2,
+  "count": 6,
   "bots": [
     {
       "id": "baseline-press",
@@ -12,7 +12,8 @@
       "colorHex": "#FEDD06",
       "logoKey": "generic",
       "file": "bots/baseline-press.mjs",
-      "evalMode": "baseline"
+      "evalMode": "baseline",
+      "style": "press"
     },
     {
       "id": "baseline-counter",
@@ -23,7 +24,56 @@
       "colorHex": "#0076BD",
       "logoKey": "generic",
       "file": "bots/baseline-counter.mjs",
-      "evalMode": "baseline"
+      "evalMode": "baseline",
+      "style": "counter"
+    },
+    {
+      "id": "baseline-bank",
+      "lab": "Baseline",
+      "isBaseline": true,
+      "displayName": "Baseline Bank",
+      "fullName": "Baseline Bank Sparring",
+      "colorHex": "#D97706",
+      "logoKey": "generic",
+      "file": "bots/baseline-bank.mjs",
+      "evalMode": "baseline",
+      "style": "wall-bank"
+    },
+    {
+      "id": "baseline-possess",
+      "lab": "Baseline",
+      "isBaseline": true,
+      "displayName": "Baseline Possess",
+      "fullName": "Baseline Possess Sparring",
+      "colorHex": "#059669",
+      "logoKey": "generic",
+      "file": "bots/baseline-possess.mjs",
+      "evalMode": "baseline",
+      "style": "possession"
+    },
+    {
+      "id": "baseline-rotate",
+      "lab": "Baseline",
+      "isBaseline": true,
+      "displayName": "Baseline Rotate",
+      "fullName": "Baseline Rotate Sparring",
+      "colorHex": "#7C3AED",
+      "logoKey": "generic",
+      "file": "bots/baseline-rotate.mjs",
+      "evalMode": "baseline",
+      "style": "balanced-rotation"
+    },
+    {
+      "id": "baseline-direct",
+      "lab": "Baseline",
+      "isBaseline": true,
+      "displayName": "Baseline Direct",
+      "fullName": "Baseline Direct Sparring",
+      "colorHex": "#0F766E",
+      "logoKey": "generic",
+      "file": "bots/baseline-direct.mjs",
+      "evalMode": "baseline",
+      "style": "direct"
     }
   ]
 }

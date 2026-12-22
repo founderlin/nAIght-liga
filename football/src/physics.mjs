@@ -23,8 +23,59 @@ export const ARENA_CONFIG = Object.freeze({
   tackleCooldownTicks: 14,
   kickoffFreezeTicks: 36,
   maxMatchSec: 48,
+  overtimeMaxSec: 24,
   scoreToWin: 5,
 });
+
+export function buildReplayHighlights(events = []) {
+  const highlights = [];
+  let goalIdx = 0;
+  let tackleIdx = 0;
+  for (const e of events) {
+    if (e.type === 'goal') {
+      goalIdx += 1;
+      highlights.push({
+        id: `hl_goal_${goalIdx}`,
+        kind: e.wallAssist ? 'bank_shot_goal' : 'goal',
+        actorId: e.teamId,
+        peakTick: e.tick,
+        startTick: Math.max(1, e.tick - 90),
+        endTick: e.tick + 24,
+      });
+    } else if (e.type === 'wall_assist') {
+      highlights.push({
+        id: `hl_wall_assist_${highlights.length + 1}`,
+        kind: 'wall_assist',
+        actorId: e.teamId,
+        peakTick: e.tick,
+        startTick: Math.max(1, e.tick - 90),
+        endTick: e.tick + 24,
+      });
+    } else if (e.type === 'tackle') {
+      tackleIdx += 1;
+      if (tackleIdx <= 3) {
+        highlights.push({
+          id: `hl_tackle_${tackleIdx}`,
+          kind: 'tackle',
+          actorId: e.teamId,
+          peakTick: e.tick,
+          startTick: Math.max(1, e.tick - 45),
+          endTick: e.tick + 18,
+        });
+      }
+    } else if (e.type === 'golden_goal') {
+      highlights.push({
+        id: 'hl_golden_goal',
+        kind: 'golden_goal',
+        actorId: e.teamId,
+        peakTick: e.tick,
+        startTick: Math.max(1, e.tick - 90),
+        endTick: e.tick + 24,
+      });
+    }
+  }
+  return highlights;
+}
 
 export function round1(v) {
   return Math.round(v * 10) / 10;
@@ -341,6 +392,8 @@ export class FootballMatchEngine {
     this.timeSec = 0;
     this.finished = false;
     this.winnerId = null;
+    this.overtime = false;
+    this.goldenGoal = false;
     this.kickoffTeam = 0;
     this.freezeTicks = config.kickoffFreezeTicks;
     this.score = [0, 0];
@@ -470,6 +523,7 @@ export class FootballMatchEngine {
       },
       score: { home: this.score[0], away: this.score[1] },
       freeze: this.freezeTicks > 0,
+      overtime: this.overtime,
       ball: {
         x: round2(this.ball.x),
         y: round2(this.ball.y),
@@ -810,13 +864,42 @@ export class FootballMatchEngine {
   _finishIfNeeded() {
     if (this.score[0] >= this.config.scoreToWin || this.score[1] >= this.config.scoreToWin) {
       this.finished = true;
-    } else if (this.timeSec >= this.config.maxMatchSec) {
+    } else if (this.overtime && this.score[0] !== this.score[1]) {
+      this.finished = true;
+      this.goldenGoal = true;
+      this.events.push({
+        tick: this.tick,
+        t: round2(this.timeSec),
+        type: 'golden_goal',
+        score: [...this.score],
+        teamId: this.score[0] > this.score[1] ? this.participants[0].id : this.participants[1].id,
+      });
+    } else if (!this.overtime && this.timeSec >= this.config.maxMatchSec) {
+      if (this.score[0] === this.score[1]) {
+        this.overtime = true;
+        this.events.push({
+          tick: this.tick,
+          t: round2(this.timeSec),
+          type: 'golden_goal_start',
+          score: [...this.score],
+        });
+      } else {
+        this.finished = true;
+        this.events.push({
+          tick: this.tick,
+          t: round2(this.timeSec),
+          type: 'time_limit',
+          score: [...this.score],
+        });
+      }
+    } else if (this.overtime && this.timeSec >= this.config.maxMatchSec + this.config.overtimeMaxSec) {
       this.finished = true;
       this.events.push({
         tick: this.tick,
         t: round2(this.timeSec),
         type: 'time_limit',
         score: [...this.score],
+        overtime: true,
       });
     }
     if (this.finished) {
@@ -897,6 +980,8 @@ export class FootballMatchEngine {
           goalDepth: this.config.goalDepth,
         },
         score: [...this.score],
+        overtime: this.overtime,
+        goldenGoal: this.goldenGoal,
       },
       participants: this.participants.map((p) => ({
         seat: p.seat,
@@ -919,19 +1004,12 @@ export class FootballMatchEngine {
       },
       frames: this.frames,
       events: this.events,
-      highlights: this.events
-        .filter((e) => e.type === 'goal')
-        .map((e, idx) => ({
-          id: `hl_goal_${idx + 1}`,
-          kind: 'goal',
-          actorId: e.teamId,
-          peakTick: e.tick,
-          startTick: Math.max(1, e.tick - 90),
-          endTick: e.tick + 24,
-        })),
+      highlights: buildReplayHighlights(this.events),
       summary: {
         winnerId,
         score: [...this.score],
+        overtime: this.overtime,
+        goldenGoal: this.goldenGoal,
         matchStats,
         placements: this.participants.map((p) => ({
           id: p.id,

@@ -20,41 +20,37 @@ const DOCS_DIR = path.join(REPO, 'docs', 'data', 'football');
 export const SLICE_SEED = 2026122201;
 export const SLICE_MATCH_ID = 'football_slice_seed_2026122201';
 
-export const BASELINE_TEAMS = [
-  {
-    id: 'baseline-press',
-    displayName: 'Baseline Press',
-    fullName: 'Baseline Press Sparring',
-    lab: 'Baseline',
-    isBaseline: true,
-    colorHex: '#FEDD06',
-    logoKey: 'generic',
-    file: 'baseline-press.mjs',
-  },
-  {
-    id: 'baseline-counter',
-    displayName: 'Baseline Counter',
-    fullName: 'Baseline Counter Sparring',
-    lab: 'Baseline',
-    isBaseline: true,
-    colorHex: '#0076BD',
-    logoKey: 'generic',
-    file: 'baseline-counter.mjs',
-  },
-];
+export function loadManifestTeams() {
+  const manifest = JSON.parse(fs.readFileSync(path.join(BOTS_DIR, 'manifest.json'), 'utf8'));
+  return (manifest.bots || []).map((bot) => ({
+    id: bot.id,
+    displayName: bot.displayName,
+    fullName: bot.fullName,
+    lab: bot.lab || 'Baseline',
+    isBaseline: bot.isBaseline !== false,
+    colorHex: bot.colorHex,
+    logoKey: bot.logoKey || 'generic',
+    file: String(bot.file || '').replace(/^bots\//, ''),
+    evalMode: bot.evalMode || 'baseline',
+    style: bot.style || null,
+  }));
+}
+
+export const BASELINE_TEAMS = loadManifestTeams();
 
 function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
-export function loadBaselineParticipants() {
-  return BASELINE_TEAMS.map((team) => {
+export function loadBaselineParticipants(ids = null) {
+  const teams = ids ? BASELINE_TEAMS.filter((team) => ids.includes(team.id)) : BASELINE_TEAMS;
+  return teams.map((team) => {
     const sourceCode = fs.readFileSync(path.join(BOTS_DIR, team.file), 'utf8');
     return {
       ...team,
       botId: `bot_${team.id}`,
       modelId: team.id,
-      evalMode: 'baseline',
+      evalMode: team.evalMode || 'baseline',
       sourceCode,
       codeSha256: sha256(sourceCode),
     };
@@ -86,7 +82,9 @@ export async function runSandboxMatch({
   );
 
   const initErrors = await pool.initAll();
-  const tickLimit = maxTicks ?? Math.round(config.maxMatchSec * config.tickRate);
+  const tickLimit =
+    maxTicks ??
+    Math.round((config.maxMatchSec + (config.overtimeMaxSec || 0)) * config.tickRate);
 
   try {
     while (!engine.finished && engine.tick < tickLimit) {
@@ -127,7 +125,7 @@ function writeJson(filePath, obj) {
 }
 
 export async function runAndExportSlice({ seed = SLICE_SEED } = {}) {
-  const participants = loadBaselineParticipants();
+  const participants = loadBaselineParticipants(['baseline-press', 'baseline-counter']);
   const { replay, cpuStatsById, initErrors } = await runSandboxMatch({
     seed,
     participants,
@@ -209,7 +207,7 @@ export async function runAndExportSlice({ seed = SLICE_SEED } = {}) {
   return { replay, edl, receipt };
 }
 
-function frameIndexForTick(replay, tick) {
+export function frameIndexForTick(replay, tick) {
   const frames = replay.frames || [];
   if (!frames.length) return 0;
   const first = frames[0].tick ?? 0;
@@ -219,37 +217,58 @@ function frameIndexForTick(replay, tick) {
   return Math.round(frac * (frames.length - 1));
 }
 
-function buildCatalogHighlights(replay) {
-  const goals = (replay.events || []).filter((e) => e.type === 'goal');
-  const wall = (replay.events || []).find((e) => e.type === 'wall_bounce');
-  const press = (replay.events || []).find((e) => e.type === 'possess');
-  const score = replay.summary?.score || [0, 0];
+export function buildCatalogHighlights(replay) {
+  const events = replay.events || [];
   const highlights = [];
-  if (press) {
-    highlights.push({
-      label: '开场压迫',
-      shortLabel: '开场压迫',
-      frameIdx: frameIndexForTick(replay, press.tick),
-      sourceTick: press.tick,
-      kind: 'possess',
-    });
-  }
-  if (wall) {
-    highlights.push({
-      label: '撞墙折射',
-      shortLabel: '撞墙折射',
-      frameIdx: frameIndexForTick(replay, wall.tick),
-      sourceTick: wall.tick,
-      kind: 'wall_bounce',
-    });
-  }
-  if (goals[0]) {
+  const firstGoal = events.find((e) => e.type === 'goal');
+  const bankGoal = events.find((e) => e.type === 'goal' && e.wallAssist);
+  const wallAssist = events.find((e) => e.type === 'wall_assist');
+  const tackle = events.find((e) => e.type === 'tackle');
+  const golden = events.find((e) => e.type === 'golden_goal');
+  const score = replay.summary?.score || [0, 0];
+  if (firstGoal) {
     highlights.push({
       label: '首粒进球',
       shortLabel: '首粒进球',
-      frameIdx: frameIndexForTick(replay, goals[0].tick),
-      sourceTick: goals[0].tick,
+      frameIdx: frameIndexForTick(replay, firstGoal.tick),
+      sourceTick: firstGoal.tick,
       kind: 'goal',
+    });
+  }
+  if (bankGoal) {
+    highlights.push({
+      label: '折射进球',
+      shortLabel: '折射进球',
+      frameIdx: frameIndexForTick(replay, bankGoal.tick),
+      sourceTick: bankGoal.tick,
+      kind: 'bank_shot_goal',
+    });
+  }
+  if (wallAssist) {
+    highlights.push({
+      label: '撞墙助攻',
+      shortLabel: '撞墙助攻',
+      frameIdx: frameIndexForTick(replay, wallAssist.tick),
+      sourceTick: wallAssist.tick,
+      kind: 'wall_assist',
+    });
+  }
+  if (tackle) {
+    highlights.push({
+      label: '关键抢断',
+      shortLabel: '关键抢断',
+      frameIdx: frameIndexForTick(replay, tackle.tick),
+      sourceTick: tackle.tick,
+      kind: 'tackle',
+    });
+  }
+  if (golden) {
+    highlights.push({
+      label: '金球绝杀',
+      shortLabel: '金球绝杀',
+      frameIdx: frameIndexForTick(replay, golden.tick),
+      sourceTick: golden.tick,
+      kind: 'golden_goal',
     });
   }
   const lastTick = replay.frames?.[replay.frames.length - 1]?.tick ?? 0;
