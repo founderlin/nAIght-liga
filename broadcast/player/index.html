@@ -129,6 +129,7 @@
     import { renderDuel1v1Frame } from './duel-1v1-canvas.mjs';
     import { renderBoss1v10Frame } from './boss-1v10-canvas.mjs';
     import { renderGauntletKothFrame } from './gauntlet-koth-canvas.mjs';
+    import { renderFootball3v3Frame } from './football-3v3-canvas.mjs';
 
     const canvas = document.getElementById('arena-canvas');
     const ctx = canvas.getContext('2d', { alpha: false });
@@ -189,6 +190,8 @@
         renderTankFrame(ctx, state.replay, state.edl, state.frameIdx, state.aspect, assets, renderOpts);
       } else if (state.replay.game === 'doudizhu') {
         renderDdzFrame(ctx, state.replay, state.edl, state.frameIdx, state.aspect, assets);
+      } else if (state.replay.game === 'street-football-3v3') {
+        renderFootball3v3Frame(ctx, state.replay, state.edl, state.frameIdx, state.aspect, assets, renderOpts);
       } else {
         ctx.fillStyle = '#07090F';
         ctx.fillRect(0, 0, state.aspect.width, state.aspect.height);

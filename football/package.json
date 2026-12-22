@@ -1,0 +1,11 @@
+{
+  "name": "botstudio-arena-street-football-3v3",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Track C minimum slice: 3v3 cage street football deterministic 60fps engine, hardened sandbox, two baseline sparring teams, and one-match runner",
+  "scripts": {
+    "test": "node --test test/football.test.mjs",
+    "run-match": "node src/match-runner.mjs"
+  }
+}

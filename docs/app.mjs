@@ -21,6 +21,7 @@ import { renderDdzFrame } from './player/ddz-canvas.mjs';
 import { renderDuel1v1Frame } from './player/duel-1v1-canvas.mjs';
 import { renderBoss1v10Frame } from './player/boss-1v10-canvas.mjs';
 import { renderGauntletKothFrame } from './player/gauntlet-koth-canvas.mjs';
+import { renderFootball3v3Frame } from './player/football-3v3-canvas.mjs';
 
 const ASPECT_16X9 = normalizeAspect('16x9');
 const assets = new AssetStore('./player/assets');
@@ -36,6 +37,7 @@ const dom = {
 
   tabTank: document.getElementById('tab-game-tank'),
   tabDdz: document.getElementById('tab-game-ddz'),
+  tabFootball: document.getElementById('tab-game-football'),
   tabLedger: document.getElementById('tab-token-ledger'),
   tabAudit: document.getElementById('tab-audit-logs'),
   matchPickerGroup: document.getElementById('match-picker-group'),
@@ -71,6 +73,11 @@ const dom = {
   speedButtons: [...document.querySelectorAll('[data-speed]')],
   btnModeDirector: document.getElementById('btn-mode-director'),
   btnModeRaw: document.getElementById('btn-mode-raw'),
+  viewControlGroup: document.getElementById('view-control-group'),
+  footballViewGroup: document.getElementById('football-view-group'),
+  footballSkinGroup: document.getElementById('football-skin-group'),
+  footballViewButtons: [...document.querySelectorAll('[data-football-view]')],
+  footballSkinButtons: [...document.querySelectorAll('[data-football-skin]')],
   skinControlGroup: document.getElementById('skin-control-group'),
   skinButtons: [...document.querySelectorAll('[data-skin]')],
   liveViewNote: document.getElementById('live-view-note'),
@@ -114,6 +121,8 @@ const state = {
   rawEdl: null,
   viewMode: 'director', // 'director' | 'raw'
   skin: 'clean_light', // 'clean_light' | 'classic_battle_city'
+  footballView: 'play', // 'play' | 'xray'
+  footballSkin: 'board', // 'board' | 'cage'
   frameIdx: 0,
   speed: 1,
   playing: false,
@@ -174,6 +183,9 @@ function activeEdl() {
   if (!base) return null;
   if (state.game === 'tank-battle-royale') {
     return { ...base, skin: state.skin };
+  }
+  if (state.game === 'street-football-3v3') {
+    return { ...base, skin: state.footballSkin, footballView: state.footballView };
   }
   return base;
 }
@@ -271,6 +283,33 @@ function buildRawRealtimeEdl(replay, rendererKind = '') {
       segments,
     };
   }
+  if (replay.game === 'street-football-3v3') {
+    const frames = replay.frames || [];
+    const firstTick = frames[0]?.tick ?? 0;
+    const lastTick = frames[frames.length - 1]?.tick ?? 1;
+    const tickSpan = Math.max(1, lastTick - firstTick);
+    const totalFrames = Math.max(2, tickSpan + 1);
+    return {
+      schema: 'botstudio.arena-edl/1',
+      game: 'street-football-3v3',
+      matchId: replay.meta?.matchId || 'football_raw',
+      fps,
+      totalFrames,
+      durationSec: Number((totalFrames / fps).toFixed(3)),
+      segments: [
+        {
+          id: 'raw_football_00',
+          act: 'full_realtime',
+          theme: 'light',
+          startFrame: 0,
+          endFrame: totalFrames,
+          sourceStartTick: firstTick,
+          sourceEndTick: lastTick,
+          camera: { mode: 'full', zoom: 1.0, focusId: null },
+        },
+      ],
+    };
+  }
   if (replay.game === 'tank-battle-royale' || replay.game === 'tank-boss-1v10' || replay.schema === 'botstudio.arena-boss-1v10/1') {
     const frames = replay.frames || [];
     const firstTick = frames[0]?.tick ?? 0;
@@ -351,7 +390,7 @@ function mapPositionBetweenEdls(fromEdl, fromFrameIdx, toEdl, game) {
   const segs = toEdl.segments || [];
   if (!segs.length) return 0;
 
-  if (game === 'tank-battle-royale') {
+  if (game === 'tank-battle-royale' || game === 'street-football-3v3') {
     const targetTick = resolved.sourceTick ?? 0;
     let bestFrame = 0;
     let bestDist = Infinity;
@@ -421,6 +460,12 @@ function describeSegmentView(segment, game) {
   if (segment.act === 'outro_verdict') {
     return { text: '终局冠军与总榜复盘', slowmo: false };
   }
+  if (game === 'street-football-3v3') {
+    if (state.footballView === 'xray') {
+      return { text: '战术透视 · 传球线与撞墙折射', slowmo: false };
+    }
+    return { text: '比赛视角 · Baseline 对打', slowmo: false };
+  }
   if (game === 'tank-battle-royale') {
     if (segment.theme === 'dark_cyan' || segment.act === 'sniper_replay') {
       return { text: '同局折射慢放视角 · 0.35×（非切换游戏）', slowmo: true };
@@ -469,6 +514,11 @@ function paintCurrentFrame() {
     renderDuel1v1Frame(ctx, state.replay, edl, state.frameIdx, ASPECT_16X9, assets, skinOpts);
   } else if (state.replay.game === 'tank-battle-royale') {
     renderTankFrame(ctx, state.replay, edl, state.frameIdx, ASPECT_16X9, assets, skinOpts);
+  } else if (state.replay.game === 'street-football-3v3' || renderer === 'street-football-3v3') {
+    renderFootball3v3Frame(ctx, state.replay, edl, state.frameIdx, ASPECT_16X9, assets, {
+      skin: state.footballSkin,
+      view: state.footballView,
+    });
   } else if (state.replay.game === 'doudizhu') {
     renderDdzFrame(ctx, state.replay, edl, state.frameIdx, ASPECT_16X9, assets);
   }
@@ -482,7 +532,10 @@ function paintCurrentFrame() {
   const curSec = state.frameIdx / fps;
   const totSec = (edl.totalFrames || 0) / fps;
 
-  if (state.game === 'tank-battle-royale') {
+  if (state.game === 'street-football-3v3') {
+    const tickNum = Math.round(resolved.sourceTick ?? 0);
+    dom.timeReadout.textContent = `${formatClock(curSec)} / ${formatClock(totSec)} · TICK #${tickNum}`;
+  } else if (state.game === 'tank-battle-royale') {
     const tickNum = Math.round(resolved.sourceTick ?? 0);
     const roundPrefix =
       resolved.segment?.roundIndex !== undefined
@@ -1057,10 +1110,86 @@ function renderDdzTurnLog() {
   dom.railSecondary.innerHTML = `<div class="turn-log-list">${itemsHtml}</div>`;
 }
 
+function findNearestFootballFrame(frames, targetTick) {
+  if (!frames?.length) return null;
+  let best = frames[0];
+  let bestD = Infinity;
+  for (const fr of frames) {
+    const d = Math.abs((fr.tick ?? 0) - targetTick);
+    if (d < bestD) {
+      bestD = d;
+      best = fr;
+    }
+  }
+  return best;
+}
+
+function renderFootballPrimaryInspector(resolved) {
+  const replay = state.replay;
+  const tick = Math.round(resolved.sourceTick ?? 0);
+  const frame = findNearestFootballFrame(replay.frames || [], tick);
+  if (!frame) return;
+  const key = `football:${state.matchMeta?.id}:${frame.tick}:${state.footballView}`;
+  if (state.lastInspectorKey === key) return;
+  state.lastInspectorKey = key;
+
+  const stats = replay.summary?.matchStats || [];
+  const totalPoss = stats.reduce((sum, row) => sum + (row.possessionTicks || 0), 0) || 1;
+  const teams = replay.participants || [];
+  const intents = frame.telemetry?.intents || [[], []];
+  const cards = teams
+    .map((team, idx) => {
+      const row = stats.find((s) => s.id === team.id);
+      const pct = Math.round((((row?.possessionTicks || 0) / totalPoss) * 100));
+      const players = (intents[idx] || [])
+        .map(
+          (p) => `<div class="p-row"><span>${escapeHtml(p.slot)} 号 · ${escapeHtml(p.label)}</span><span class="tactic-tag">${escapeHtml(p.tag)}</span></div>`
+        )
+        .join('');
+      return `<div class="code-card" style="margin-bottom:8px">
+        <div class="actor-header">
+          <h3 class="actor-name">${escapeHtml(team.displayName || team.id)}</h3>
+          <span class="source-tag is-fallback">控球 ${pct}%</span>
+        </div>
+        ${players}
+      </div>`;
+    })
+    .join('');
+
+  dom.railPrimary.innerHTML = `
+    ${cards}
+    <p class="empty-note">最小切片只展示两队 baseline。意图按每队每帧一次 decide() 的动作标签同步，不是大模型思维链。</p>
+  `;
+}
+
+function renderFootballSourceDrawer() {
+  const cards = [...state.codeCardsById.values()];
+  if (!cards.length) {
+    dom.railSecondary.innerHTML = `<p class="empty-note">暂无 baseline 源码。</p>`;
+    return;
+  }
+  dom.railSecondary.innerHTML = cards
+    .map(
+      (card) => `<article class="code-card">
+        <div class="actor-header">
+          <div>
+            <h3 class="actor-name">${escapeHtml(card.displayName)}</h3>
+            <div class="actor-sub">Baseline · ${escapeHtml(String(card.codeSha256 || '').slice(0, 12))}</div>
+          </div>
+          <button type="button" class="inline-link-btn" data-copy-football-code="${escapeHtml(card.id)}">复制源码</button>
+        </div>
+        <pre class="snippet-pre"><code>${escapeHtml(card.sourceCode || '')}</code></pre>
+      </article>`
+    )
+    .join('');
+}
+
 function syncInspector(resolved) {
   if (!state.replay) return;
   if (state.replay.game === 'tank-battle-royale') {
     renderTankPrimaryInspector(resolved);
+  } else if (state.replay.game === 'street-football-3v3') {
+    renderFootballPrimaryInspector(resolved);
   } else {
     renderDdzPrimaryInspector(resolved);
   }
@@ -1072,6 +1201,46 @@ function syncInspector(resolved) {
 function renderStandingsSection() {
   const game = state.game;
   const lb = state.leaderboards.get(game);
+
+  if (game === 'street-football-3v3') {
+    dom.standingsTabs.hidden = true;
+    dom.standingsTitle.textContent = '本场数据';
+    dom.standingsDesc.textContent = '最小切片只统计这一场；完整联赛榜放到后续。';
+    const rows = state.replay?.summary?.matchStats || [];
+    if (!rows.length) {
+      dom.standingsBody.innerHTML = `<p class="empty-note">暂无本场统计。</p>`;
+      return;
+    }
+    dom.standingsBody.innerHTML = `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>队伍</th>
+            <th>进球</th>
+            <th>射门</th>
+            <th>传球</th>
+            <th>抢断</th>
+            <th>撞墙助攻</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows
+            .map(
+              (r) => `<tr>
+                <td>${escapeHtml(r.displayName || r.id)}</td>
+                <td>${r.goals ?? 0}</td>
+                <td>${r.shots ?? 0}</td>
+                <td>${r.passes ?? 0}</td>
+                <td>${r.steals ?? 0}</td>
+                <td>${r.wallAssists ?? 0}</td>
+              </tr>`
+            )
+            .join('')}
+        </tbody>
+      </table>
+    `;
+    return;
+  }
 
   if (game === 'tank-battle-royale') {
     dom.standingsTabs.hidden = true;
@@ -1411,6 +1580,8 @@ async function switchToLedger() {
   dom.tabTank.setAttribute('aria-selected', 'false');
   dom.tabDdz.classList.remove('is-active');
   dom.tabDdz.setAttribute('aria-selected', 'false');
+  dom.tabFootball.classList.remove('is-active');
+  dom.tabFootball.setAttribute('aria-selected', 'false');
   dom.tabAudit.classList.remove('is-active');
   dom.tabAudit.setAttribute('aria-selected', 'false');
   dom.tabLedger.classList.add('is-active');
@@ -1637,6 +1808,8 @@ async function switchToAudit() {
   dom.tabTank.setAttribute('aria-selected', 'false');
   dom.tabDdz.classList.remove('is-active');
   dom.tabDdz.setAttribute('aria-selected', 'false');
+  dom.tabFootball.classList.remove('is-active');
+  dom.tabFootball.setAttribute('aria-selected', 'false');
   dom.tabLedger.classList.remove('is-active');
   dom.tabLedger.setAttribute('aria-selected', 'false');
   dom.tabAudit.classList.add('is-active');
@@ -1796,22 +1969,43 @@ async function loadMatch(game, matchId, initialFrame = null) {
 
   // Sync top tabs & selector UI
   const isTank = game === 'tank-battle-royale';
+  const isFootball = game === 'street-football-3v3';
+  const isDdz = game === 'doudizhu';
   dom.tabTank.classList.toggle('is-active', isTank);
   dom.tabTank.setAttribute('aria-selected', String(isTank));
-  dom.tabDdz.classList.toggle('is-active', !isTank);
-  dom.tabDdz.setAttribute('aria-selected', String(!isTank));
+  dom.tabDdz.classList.toggle('is-active', isDdz);
+  dom.tabDdz.setAttribute('aria-selected', String(isDdz));
+  dom.tabFootball.classList.toggle('is-active', isFootball);
+  dom.tabFootball.setAttribute('aria-selected', String(isFootball));
   dom.btnOpenSource.hidden = !isTank;
   dom.skinControlGroup.hidden = !isTank;
+  dom.viewControlGroup.hidden = isFootball;
+  dom.footballViewGroup.hidden = !isFootball;
+  dom.footballSkinGroup.hidden = !isFootball;
   if (isTank) {
     state.skin = matchMeta.defaultSkin || 'clean_light';
     for (const btn of dom.skinButtons) {
       btn.classList.toggle('is-active', btn.dataset.skin === state.skin);
     }
   }
+  if (isFootball) {
+    state.footballSkin = matchMeta.defaultSkin === 'cage' ? 'cage' : 'board';
+    state.footballView = matchMeta.defaultView === 'xray' ? 'xray' : 'play';
+    for (const btn of dom.footballSkinButtons) {
+      btn.classList.toggle('is-active', btn.dataset.footballSkin === state.footballSkin);
+    }
+    for (const btn of dom.footballViewButtons) {
+      btn.classList.toggle('is-active', btn.dataset.footballView === state.footballView);
+    }
+  }
 
   // Update Rail Tab labels
-  dom.railTabPrimary.textContent = isTank ? '实时决策链' : 'AI 实时思维链';
-  dom.railTabSecondary.textContent = isTank ? `bot.js 源码 (${state.codeCards?.count || 10})` : '全程手顺日志';
+  dom.railTabPrimary.textContent = isFootball ? '实时决策链' : isTank ? '实时决策链' : 'AI 实时思维链';
+  dom.railTabSecondary.textContent = isFootball
+    ? 'baseline 源码 (2)'
+    : isTank
+      ? `bot.js 源码 (${state.codeCards?.count || 10})`
+      : '全程手顺日志';
   setRailTab('primary');
 
   // Populate match selector options for current game
@@ -1846,13 +2040,18 @@ async function loadMatch(game, matchId, initialFrame = null) {
     state.leaderboards.set(game, lb);
   }
 
-  // Ensure Tank code cards loaded
-  if (isTank && !state.codeCards && gameEntry.codeCardsUrl) {
+  // Ensure Tank / football code cards loaded
+  if (isTank && gameEntry.codeCardsUrl) {
+    if (!state.codeCards) {
+      state.codeCards = await fetchJson(gameEntry.codeCardsUrl);
+    }
+    state.codeCardsById.clear();
+    for (const c of state.codeCards.cards || []) state.codeCardsById.set(c.id, c);
+    dom.railTabSecondary.textContent = `bot.js 源码 (${state.codeCardsById.size})`;
+  } else if (isFootball && gameEntry.codeCardsUrl) {
     const cc = await fetchJson(gameEntry.codeCardsUrl);
-    state.codeCards = cc;
     state.codeCardsById.clear();
     for (const c of cc.cards || []) state.codeCardsById.set(c.id, c);
-    dom.railTabSecondary.textContent = `bot.js 源码 (${state.codeCardsById.size})`;
   }
 
   state.replay = bundle.replay;
@@ -1868,7 +2067,7 @@ async function loadMatch(game, matchId, initialFrame = null) {
     ...(state.replay.participants || []),
     ...(state.replay.meta?.mirrorStandings || []),
   ]);
-  if (!isTank) {
+  if (isDdz) {
     await assets.preloadAllPokerCards();
   }
 
@@ -1885,7 +2084,8 @@ async function loadMatch(game, matchId, initialFrame = null) {
         s.act === 'round_battle' ||
         s.act === 'bout_battle' ||
         s.act === 'play' ||
-        s.act === 'bid'
+        s.act === 'bid' ||
+        s.act === 'full_realtime'
     );
     state.frameIdx = firstActionSeg ? clamp(firstActionSeg.startFrame + 30, 0, maxF) : 0;
   }
@@ -1893,6 +2093,8 @@ async function loadMatch(game, matchId, initialFrame = null) {
   renderHighlightButtons();
   if (isTank) {
     renderTankCodeDrawer(state.selectedCodeBotId || 'qwen4-35b');
+  } else if (isFootball) {
+    renderFootballSourceDrawer();
   } else {
     state.ddzStandingsTab = state.replay?.meta?.mirrorStandings?.length ? 'mirror' : 'leaderboard';
     renderDdzTurnLog();
@@ -1937,7 +2139,7 @@ function openBotCode(botId) {
  * =========================== */
 function bindEvents() {
   // Game & Ledger switch tabs
-  for (const tab of [dom.tabTank, dom.tabDdz]) {
+  for (const tab of [dom.tabTank, dom.tabDdz, dom.tabFootball]) {
     tab.addEventListener('click', () => {
       const targetGame = tab.dataset.game;
       if (state.activeView === 'arena' && targetGame === state.game) return;
@@ -2010,6 +2212,27 @@ function bindEvents() {
 
   for (const btn of dom.skinButtons) {
     btn.addEventListener('click', () => setSkin(btn.dataset.skin));
+  }
+
+  for (const btn of dom.footballViewButtons) {
+    btn.addEventListener('click', () => {
+      state.footballView = btn.dataset.footballView === 'xray' ? 'xray' : 'play';
+      for (const b of dom.footballViewButtons) {
+        b.classList.toggle('is-active', b === btn);
+      }
+      state.lastInspectorKey = '';
+      paintCurrentFrame();
+    });
+  }
+
+  for (const btn of dom.footballSkinButtons) {
+    btn.addEventListener('click', () => {
+      state.footballSkin = btn.dataset.footballSkin === 'cage' ? 'cage' : 'board';
+      for (const b of dom.footballSkinButtons) {
+        b.classList.toggle('is-active', b === btn);
+      }
+      paintCurrentFrame();
+    });
   }
 
   // Match selector dropdown
@@ -2130,6 +2353,12 @@ function bindEvents() {
       if (card?.sourceCode) copyText(card.sourceCode, `${card.displayName} bot.js 源码`);
       return;
     }
+    const copyFootball = e.target.closest('[data-copy-football-code]');
+    if (copyFootball) {
+      const card = state.codeCardsById.get(copyFootball.dataset.copyFootballCode);
+      if (card?.sourceCode) copyText(card.sourceCode, `${card.displayName} baseline 源码`);
+      return;
+    }
     const turnItem = e.target.closest('[data-turn-idx]');
     if (turnItem) {
       stopPlayback();
@@ -2210,7 +2439,8 @@ async function init() {
     state.catalog = await fetchJson('./data/catalog.json');
     const params = new URLSearchParams(window.location.search);
     const reqGame = params.get('game');
-    const game = reqGame === 'doudizhu' ? 'doudizhu' : 'tank-battle-royale';
+    const game =
+      reqGame === 'doudizhu' || reqGame === 'street-football-3v3' ? reqGame : 'tank-battle-royale';
     const reqMatch = params.get('match') || state.catalog?.games?.[game]?.featuredMatchId;
     const reqFrame = params.has('frame') ? Number(params.get('frame')) : null;
     await loadMatch(game, reqMatch, reqFrame);
@@ -2227,7 +2457,8 @@ window.__spectatorApp = {
     matchId: state.matchMeta?.id || null,
     renderer: state.matchMeta?.renderer || null,
     viewMode: state.viewMode,
-    skin: state.skin,
+    skin: state.game === 'street-football-3v3' ? state.footballSkin : state.skin,
+    footballView: state.footballView,
     frameIdx: state.frameIdx,
     totalFrames: activeEdl()?.totalFrames || 0,
     speed: state.speed,
@@ -2237,6 +2468,7 @@ window.__spectatorApp = {
     catalogGames: state.catalog ? Object.keys(state.catalog.games) : [],
     tankMatchCount: state.catalog?.games?.['tank-battle-royale']?.matches?.length || 0,
     ddzMatchCount: state.catalog?.games?.doudizhu?.matches?.length || 0,
+    footballMatchCount: state.catalog?.games?.['street-football-3v3']?.matches?.length || 0,
     tokenLedgerLoaded: Boolean(state.tokenLedger),
   }),
   seekFrame: (f) => {

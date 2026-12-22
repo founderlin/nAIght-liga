@@ -1,0 +1,29 @@
+{
+  "schema": "botstudio.arena-bots/1",
+  "game": "street-football-3v3",
+  "count": 2,
+  "bots": [
+    {
+      "id": "baseline-press",
+      "lab": "Baseline",
+      "isBaseline": true,
+      "displayName": "Baseline Press",
+      "fullName": "Baseline Press Sparring",
+      "colorHex": "#2563EB",
+      "logoKey": "generic",
+      "file": "bots/baseline-press.mjs",
+      "evalMode": "baseline"
+    },
+    {
+      "id": "baseline-counter",
+      "lab": "Baseline",
+      "isBaseline": true,
+      "displayName": "Baseline Counter",
+      "fullName": "Baseline Counter Sparring",
+      "colorHex": "#DC2626",
+      "logoKey": "generic",
+      "file": "bots/baseline-counter.mjs",
+      "evalMode": "baseline"
+    }
+  ]
+}

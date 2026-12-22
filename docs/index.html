@@ -43,6 +43,9 @@
         <button type="button" role="tab" id="tab-game-ddz" class="game-tab" aria-selected="false" data-game="doudizhu">
           AI 斗地主复式赛
         </button>
+        <button type="button" role="tab" id="tab-game-football" class="game-tab" aria-selected="false" data-game="street-football-3v3">
+          AI 3v3 笼式街球
+        </button>
         <button type="button" role="tab" id="tab-token-ledger" class="game-tab" aria-selected="false" data-game="token-ledger">
           算力与供应商账单
         </button>
@@ -105,13 +108,33 @@
               <button type="button" class="seg-btn" data-speed="2">2×</button>
             </div>
 
-            <div class="control-group" role="group" aria-label="视角模式">
+            <div class="control-group" id="view-control-group" role="group" aria-label="视角模式">
               <span class="group-label">视角</span>
               <button type="button" class="seg-btn is-active" id="btn-mode-director" data-view-mode="director">
                 导演慢放视角
               </button>
               <button type="button" class="seg-btn" id="btn-mode-raw" data-view-mode="raw">
                 原始实时视角
+              </button>
+            </div>
+
+            <div class="control-group" id="football-view-group" role="group" aria-label="街球视角" hidden>
+              <span class="group-label">视角</span>
+              <button type="button" class="seg-btn is-active" id="btn-football-play" data-football-view="play">
+                比赛视角
+              </button>
+              <button type="button" class="seg-btn" id="btn-football-xray" data-football-view="xray">
+                战术透视
+              </button>
+            </div>
+
+            <div class="control-group" id="football-skin-group" role="group" aria-label="球场皮肤" hidden>
+              <span class="group-label">球场皮肤</span>
+              <button type="button" class="seg-btn is-active" id="btn-skin-board" data-football-skin="board">
+                极简战术板
+              </button>
+              <button type="button" class="seg-btn" id="btn-skin-cage" data-football-skin="cage">
+                街头笼式
               </button>
             </div>
 

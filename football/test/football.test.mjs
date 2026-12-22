@@ -1,0 +1,157 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  ARENA_CONFIG,
+  FootballMatchEngine,
+  buildCageWalls,
+  resolveCage,
+} from '../src/physics.mjs';
+import { BotSandbox, staticCheckBotCode } from '../src/sandbox.mjs';
+import { loadBaselineParticipants, runSandboxMatch } from '../src/match-runner.mjs';
+import { buildEdl } from '../../broadcast/src/director.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(__dirname, '../..');
+
+function canonicalHash(replay) {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify({ frames: replay.frames, events: replay.events, summary: replay.summary }))
+    .digest('hex');
+}
+
+function idleDecision() {
+  const act = { mx: 0, my: 0, kick: false, kickDx: 0, kickDy: 0, kickPower: 0.7, tackle: false };
+  return { players: [{ ...act }, { ...act }, { ...act }] };
+}
+
+test('(a) same seed and same decisions produce an identical replay SHA-256', async () => {
+  const participants = loadBaselineParticipants();
+  const opts = { seed: 2026122201, participants, maxTicks: 360, sandboxOptions: { vmTimeoutMs: 20, hardTimeoutMs: 80 } };
+  const run1 = await runSandboxMatch(opts);
+  const run2 = await runSandboxMatch(opts);
+
+  assert.equal(Object.keys(run1.initErrors).length, 0);
+  assert.equal(run1.replay.schema, 'botstudio.arena-replay/1');
+  assert.equal(run1.replay.game, 'street-football-3v3');
+  assert.equal(run1.replay.frames.length, run2.replay.frames.length);
+  assert.equal(canonicalHash(run1.replay), canonicalHash(run2.replay));
+  assert.equal(JSON.stringify(run1.replay.frames), JSON.stringify(run2.replay.frames));
+  for (const [id, st] of Object.entries(run1.cpuStatsById)) {
+    assert.equal(st.runtimeErrors, 0, `${id} runtime error: ${st.lastError}`);
+  }
+});
+
+test('(b) cage walls, bevel corners, posts, and a scored goal stay inside the rules', () => {
+  const cage = buildCageWalls();
+  assert.equal(cage.walls.length, 10);
+  assert.equal(cage.walls.filter((w) => w.kind === 'bevel').length, 4);
+  assert.equal(cage.posts.length, 4);
+
+  const body = { x: 8, y: 8, vx: -40, vy: -40 };
+  resolveCage(body, ARENA_CONFIG.playerRadius, cage, ARENA_CONFIG, { bounce: false, allowGoalMouth: false });
+  assert.ok(body.x >= ARENA_CONFIG.bevel * 0.2, `player escaped bevel x=${body.x}`);
+  assert.ok(body.y >= ARENA_CONFIG.bevel * 0.2, `player escaped bevel y=${body.y}`);
+
+  const engine = new FootballMatchEngine({
+    seed: 7,
+    participants: [
+      { id: 'home', displayName: 'Home' },
+      { id: 'away', displayName: 'Away' },
+    ],
+  });
+  engine.freezeTicks = 0;
+  engine.ball.x = ARENA_CONFIG.arenaWidth + 4;
+  engine.ball.y = ARENA_CONFIG.arenaHeight / 2;
+  engine.ball.vx = 40;
+  engine.ball.vy = 0;
+  engine.step({ home: idleDecision(), away: idleDecision() });
+  assert.equal(engine.score[0], 1);
+  assert.ok(engine.events.some((e) => e.type === 'goal' && e.team === 0));
+  assert.equal(engine.ball.x, ARENA_CONFIG.arenaWidth / 2);
+});
+
+test('(c) a banked shot records a wall bounce', () => {
+  const engine = new FootballMatchEngine({
+    seed: 11,
+    participants: [
+      { id: 'home', displayName: 'Home' },
+      { id: 'away', displayName: 'Away' },
+    ],
+  });
+  engine.freezeTicks = 0;
+  engine.ball.ownerId = null;
+  engine.ball.x = 200;
+  engine.ball.y = 12;
+  engine.ball.vx = 0;
+  engine.ball.vy = -320;
+  for (let i = 0; i < 12 && !engine.events.some((e) => e.type === 'wall_bounce'); i++) {
+    engine.step({ home: idleDecision(), away: idleDecision() });
+  }
+  assert.ok(engine.events.some((e) => e.type === 'wall_bounce'), 'top wall should bounce the ball');
+  assert.ok(engine.ball.vy > 0, 'vertical velocity should reverse off the top wall');
+});
+
+test('(d) hardened sandbox rejects constructor escape and keeps baselines labeled', async () => {
+  const malicious = `
+export function decide(state) {
+  const p = state.constructor.constructor('return process')();
+  return { players: [{ mx: p ? 1 : 0, my: 0, kick: true, kickDx: 1, kickDy: 0, kickPower: 1, tackle: false }] };
+}
+`;
+  const check = staticCheckBotCode(malicious);
+  assert.equal(check.ok, false);
+
+  const teams = loadBaselineParticipants();
+  assert.equal(teams.length, 2);
+  for (const team of teams) {
+    assert.equal(team.isBaseline, true);
+    assert.equal(team.lab, 'Baseline');
+    assert.equal(staticCheckBotCode(team.sourceCode).ok, true);
+  }
+
+  const sb = new BotSandbox({
+    botId: 'evil',
+    sourceCode: malicious,
+    config: ARENA_CONFIG,
+    skipStaticCheck: true,
+  });
+  await sb.init();
+  try {
+    const res = await sb.decide({ tick: 1, rngSeed: 1, self: { players: [] }, opponents: { players: [] }, ball: {}, cage: {} });
+    assert.ok(res.error);
+    assert.match(res.error, /code generation from strings disallowed|EvalError/i);
+  } finally {
+    await sb.close();
+  }
+});
+
+test('(e) catalog registers the playable street-football match and prompt hash', () => {
+  const catalog = JSON.parse(fs.readFileSync(path.join(REPO, 'docs/data/catalog.json'), 'utf8'));
+  const game = catalog.games['street-football-3v3'];
+  assert.ok(game, 'catalog must include street-football-3v3');
+  assert.equal(game.name, 'AI 3v3 笼式街球');
+  const match = game.matches.find((m) => m.id === 'football_slice_seed_2026122201');
+  assert.ok(match);
+  assert.equal(match.renderer, 'street-football-3v3');
+  assert.equal(match.defaultSkin, 'board');
+  assert.match(match.replaySha256, /^[a-f0-9]{64}$/);
+  const replayPath = path.join(REPO, 'docs/data/football', `${match.id}.replay.json`);
+  const replay = JSON.parse(fs.readFileSync(replayPath, 'utf8'));
+  const fileHash = crypto.createHash('sha256').update(fs.readFileSync(replayPath)).digest('hex');
+  assert.equal(fileHash, match.replaySha256);
+  assert.equal(replay.schema, 'botstudio.arena-replay/1');
+  assert.equal(replay.game, 'street-football-3v3');
+  const edl = buildEdl(replay);
+  assert.equal(edl.game, 'street-football-3v3');
+  assert.ok(edl.totalFrames > replay.frames.length);
+
+  const prompt = JSON.parse(fs.readFileSync(path.join(REPO, 'audit/football/prompt.json'), 'utf8'));
+  const hash = crypto.createHash('sha256').update(prompt.userPrompt).digest('hex');
+  assert.equal(hash, prompt.promptHash);
+});

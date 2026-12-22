@@ -780,6 +780,14 @@ a:focus-visible {
   line-height: 1.25;
 }
 
+.p-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  padding: 3px 0;
+}
+
 .actor-sub {
   font-size: 12px;
   color: var(--muted);
