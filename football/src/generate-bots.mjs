@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-import { ARENA_CONFIG } from './physics.mjs';
+import { ARENA_CONFIG, FootballMatchEngine } from './physics.mjs';
 import { BotSandbox, staticCheckBotCode } from './sandbox.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -56,17 +56,8 @@ async function smokeTestBot(botId, sourceCode) {
   const sb = new BotSandbox({ botId, sourceCode, config: ARENA_CONFIG });
   await sb.init();
   try {
-    const res = await sb.decide({
-      tick: 1,
-      rngSeed: 1,
-      freeze: false,
-      overtime: false,
-      cage: { width: 960, height: 560, bevel: 48, goalHalf: 72, goalY: 280 },
-      score: { home: 0, away: 0 },
-      ball: { x: 480, y: 280, vx: 0, vy: 0, ownerId: null, ownerTeam: null },
-      self: { id: botId, seat: 0, attackDir: 1, score: 0, players: [0, 1, 2].map((slot) => ({ id: `${botId}#${slot}`, slot, x: 200, y: 200 + slot * 40, vx: 0, vy: 0, hasBall: slot === 1 })) },
-      opponents: { id: 'opp', seat: 1, players: [0, 1, 2].map((slot) => ({ id: `opp#${slot}`, slot, x: 700, y: 200 + slot * 40, vx: 0, vy: 0, hasBall: false })) },
-    });
+    const engine = new FootballMatchEngine({ seed: 1, participants: [{ id: botId }, { id: 'opponent' }] });
+    const res = await sb.decide(engine.buildWorldState(botId));
     if (res.error) return { ok: false, error: res.error };
     if (!Array.isArray(res.decision?.players) || res.decision.players.length !== 3) {
       return { ok: false, error: 'decide() must return 3 player actions' };

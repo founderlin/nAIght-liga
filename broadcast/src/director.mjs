@@ -7,6 +7,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { buildFootballEdl } from '../player/football-edl.mjs';
+
 export const EDL_SCHEMA = 'botstudio.arena-edl/1';
 export const DEFAULT_FPS = 60;
 
@@ -2149,88 +2151,12 @@ export function buildEdl(replay, options = {}) {
   if (options.fullRealtime) {
     if (game === 'tank-battle-royale') return buildTankFullRealtimeEdl(replay, options);
     if (game === 'doudizhu') return buildDdzFullRealtimeEdl(replay, options);
-    if (game === 'street-football-3v3') return buildFootballFullRealtimeEdl(replay, options);
+    if (game === 'street-football-3v3') return buildFootballEdl(replay, { replays: false });
   }
   if (game === 'tank-battle-royale') return buildTankEdl(replay, options);
   if (game === 'doudizhu') return buildDdzEdl(replay, options);
-  if (game === 'street-football-3v3') return buildFootballFullRealtimeEdl(replay, options);
+  if (game === 'street-football-3v3') return buildFootballEdl(replay);
   throw new Error(`director.mjs: unsupported game "${game}"`);
-}
-
-function buildFootballFullRealtimeEdl(replay, options = {}) {
-  const fps = Number(options.fps || replay.meta?.tickRate || DEFAULT_FPS);
-  const frames = sortUniqueTicks(replay.frames || []);
-  const firstTick = frames.length ? frames[0].tick ?? 1 : 1;
-  const lastTick = frames.length ? frames[frames.length - 1].tick ?? firstTick : firstTick;
-  const gameplayFrames = Math.max(1, frames.length);
-  const holdFrames = Math.round(2.0 * fps);
-  const score = replay.summary?.score || replay.meta?.score || [0, 0];
-  const winnerId = replay.summary?.winnerId || null;
-  const winnerName = winnerId ? displayNameOf(replay, winnerId) : '平局';
-  const matchSec = Number(replay.meta?.durationSec || gameplayFrames / fps).toFixed(2);
-  const home = displayNameOf(replay, replay.participants?.[0]?.id);
-  const away = displayNameOf(replay, replay.participants?.[1]?.id);
-
-  const segments = [
-    {
-      id: 'seg_00',
-      act: 'full_realtime',
-      theme: 'light',
-      startFrame: 0,
-      endFrame: gameplayFrames,
-      durationSec: round3(gameplayFrames / fps),
-      speed: 1.0,
-      sourceStartTick: firstTick,
-      sourceEndTick: lastTick,
-      camera: { mode: 'full', zoom: 1.0, focusId: null },
-      banner: null,
-      highlightRef: null,
-      subAct: 0,
-      audio: { bgmFilter: 'normal', duckDb: 0, mood: 'hype_esports' },
-    },
-    {
-      id: 'seg_01',
-      act: 'winner',
-      theme: 'light',
-      startFrame: gameplayFrames,
-      endFrame: gameplayFrames + holdFrames,
-      durationSec: round3(holdFrames / fps),
-      speed: 0.0,
-      sourceStartTick: lastTick,
-      sourceEndTick: lastTick,
-      camera: { mode: 'full', zoom: 1.0, focusId: winnerId },
-      banner: {
-        badge: `${home} ${score[0]} : ${score[1]} ${away} · ${winnerName}`,
-        caption: `实机总耗时 ${matchSec} 秒`,
-        verdict: winnerId ? 'VICTORY' : 'DRAW',
-      },
-      highlightRef: null,
-      subAct: 0,
-      audio: { bgmFilter: 'normal', duckDb: 0, mood: 'hype_esports' },
-    },
-  ];
-
-  const totalFrames = gameplayFrames + holdFrames;
-  return {
-    schema: EDL_SCHEMA,
-    edition: 'full_realtime',
-    fullRealtime: true,
-    game: 'street-football-3v3',
-    matchId: replay.meta?.matchId || 'football_match',
-    fps,
-    totalFrames,
-    gameplayFrames,
-    gameplayDurationSec: round3(gameplayFrames / fps),
-    durationSec: round3(totalFrames / fps),
-    coverFrameIndex: Math.min(gameplayFrames - 1, Math.floor(gameplayFrames * 0.55)),
-    title: `3v3 笼式街球 · 1:1 完整实录（${matchSec}s）`,
-    subtitle: `Baseline 对打 · 零剪辑 · 实机 ${fps}fps 全程原速`,
-    audioMode: 'mode_a_music_sfx',
-    bgmCues: buildBgmCuesFromSegments(segments, fps),
-    segments,
-    sfxCues: [],
-    commentaryCues: [],
-  };
 }
 
 // CLI entrypoint

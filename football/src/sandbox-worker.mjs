@@ -4,6 +4,8 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import vm from 'node:vm';
 
+import { idleTeamDecision, sanitizeTeamDecision } from './physics.mjs';
+
 const VM_TIMEOUT_MS = Number(workerData?.vmTimeoutMs) || 10;
 
 function transformBotSourceForVm(source) {
@@ -32,27 +34,6 @@ if (!__exports__.decide && typeof decide === 'function') __exports__.decide = de
 return __exports__;
 })();
 `;
-}
-
-function idleAction() {
-  return { mx: 0, my: 0, kick: false, kickDx: 0, kickDy: 0, kickPower: 0.7, tackle: false };
-}
-
-function sanitizeTeamDecision(parsed) {
-  const players = [];
-  for (let i = 0; i < 3; i++) {
-    const src = parsed?.players?.[i] && typeof parsed.players[i] === 'object' ? parsed.players[i] : {};
-    players.push({
-      mx: Math.max(-1, Math.min(1, Number(src.mx) || 0)),
-      my: Math.max(-1, Math.min(1, Number(src.my) || 0)),
-      kick: Boolean(src.kick),
-      kickDx: Number.isFinite(Number(src.kickDx)) ? Number(src.kickDx) : 0,
-      kickDy: Number.isFinite(Number(src.kickDy)) ? Number(src.kickDy) : 0,
-      kickPower: Math.max(0, Math.min(1, Number(src.kickPower) || 0.7)),
-      tackle: Boolean(src.tackle),
-    });
-  }
-  return { players };
 }
 
 const sandboxGlobals = Object.create(null);
@@ -168,7 +149,7 @@ parentPort.on('message', (msg) => {
     try {
       parsed = JSON.parse(String(outJson));
     } catch {
-      parsed = { players: [idleAction(), idleAction(), idleAction()] };
+      parsed = idleTeamDecision();
     }
 
     parentPort.postMessage({
@@ -186,7 +167,7 @@ parentPort.on('message', (msg) => {
       ok: false,
       elapsedMs,
       error: err instanceof Error ? err.message : String(err),
-      decision: { players: [idleAction(), idleAction(), idleAction()] },
+      decision: idleTeamDecision(),
     });
   }
 });

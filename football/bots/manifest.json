@@ -13,7 +13,11 @@
       "logoKey": "generic",
       "file": "bots/baseline-press.mjs",
       "evalMode": "baseline",
-      "style": "press"
+      "style": "press",
+      "shortName": "Press",
+      "nameZh": "高压队",
+      "tagline": "两人围抢，敢下脚铲，抢下来就射",
+      "codeSha256": "8e6c110046c568dbcd057311c6f66f6a48281448b33a6e89d46f12f0163930d0"
     },
     {
       "id": "baseline-counter",
@@ -25,7 +29,11 @@
       "logoKey": "generic",
       "file": "bots/baseline-counter.mjs",
       "evalMode": "baseline",
-      "style": "counter"
+      "style": "counter",
+      "shortName": "Counter",
+      "nameZh": "反击队",
+      "tagline": "退守三十米，断球后长传打身后",
+      "codeSha256": "120b01a3fc2550a9ba3963d61ddf270e160984422698762aeec4a54c6b319b4b"
     },
     {
       "id": "baseline-bank",
@@ -33,11 +41,15 @@
       "isBaseline": true,
       "displayName": "Baseline Bank",
       "fullName": "Baseline Bank Sparring",
-      "colorHex": "#D97706",
+      "colorHex": "#F97316",
       "logoKey": "generic",
       "file": "bots/baseline-bank.mjs",
       "evalMode": "baseline",
-      "style": "wall-bank"
+      "style": "wall-bank",
+      "shortName": "Bank",
+      "nameZh": "撞墙队",
+      "tagline": "利用笼壁折射传球和射门",
+      "codeSha256": "16ff451cc1e70827116572464a60d58938bdb80ce0cce810d99ddb95fe06a343"
     },
     {
       "id": "baseline-possess",
@@ -45,11 +57,15 @@
       "isBaseline": true,
       "displayName": "Baseline Possess",
       "fullName": "Baseline Possess Sparring",
-      "colorHex": "#059669",
+      "colorHex": "#14B8A6",
       "logoKey": "generic",
       "file": "bots/baseline-possess.mjs",
       "evalMode": "baseline",
-      "style": "possession"
+      "style": "possession",
+      "shortName": "Possess",
+      "nameZh": "控球队",
+      "tagline": "三角站位，快速出球，只打好机会",
+      "codeSha256": "a662e79d649242870825c6655130daf4d749a163623036ff68d9216ecdd52ec3"
     },
     {
       "id": "baseline-rotate",
@@ -57,11 +73,15 @@
       "isBaseline": true,
       "displayName": "Baseline Rotate",
       "fullName": "Baseline Rotate Sparring",
-      "colorHex": "#7C3AED",
+      "colorHex": "#8B5CF6",
       "logoKey": "generic",
       "file": "bots/baseline-rotate.mjs",
       "evalMode": "baseline",
-      "style": "balanced-rotation"
+      "style": "balanced-rotation",
+      "shortName": "Rotate",
+      "nameZh": "轮转队",
+      "tagline": "位置流动，谁合适谁上抢",
+      "codeSha256": "d664fdfd8739e01d242d2eb9b03e159ac26b1be9d6170b6438f8aa08c346958a"
     },
     {
       "id": "baseline-direct",
@@ -69,11 +89,15 @@
       "isBaseline": true,
       "displayName": "Baseline Direct",
       "fullName": "Baseline Direct Sparring",
-      "colorHex": "#0F766E",
+      "colorHex": "#E5383B",
       "logoKey": "generic",
       "file": "bots/baseline-direct.mjs",
       "evalMode": "baseline",
-      "style": "direct"
+      "style": "direct",
+      "shortName": "Direct",
+      "nameZh": "直接队",
+      "tagline": "长传找前锋，远射加冲抢二点",
+      "codeSha256": "12e25e48cb729c27d537637184aa062aab59dbd0b6e0de1e42d4be0442b5d3ec"
     }
   ]
 }

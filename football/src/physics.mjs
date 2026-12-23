@@ -1,81 +1,67 @@
-// Deterministic 60fps 3v3 cage street football (botstudio.arena-replay/1)
-// Zero external dependencies; bit-reproducible given identical seed and team decisions.
+// Deterministic 60fps 3v3 cage street football, rules street-football-3v3/2.
+// Bit-reproducible for a given seed and team decisions. The seed drives the coin toss, kickoff
+// positions, kicking error and the outcome of challenges, so different seeds are different matches.
 
+import { FLAG, PHASE, encodeTrack } from '../../broadcast/player/football-replay.mjs';
+
+export const RULES_VERSION = 'street-football-3v3/2';
+
+// 24 px = 1 m. Heights (ball z, goalHeight) use the same scale.
 export const ARENA_CONFIG = Object.freeze({
   arenaWidth: 960,
   arenaHeight: 560,
   bevel: 48,
-  goalHalf: 72,
-  goalDepth: 28,
+  goalHalf: 62,
+  goalHeight: 54,
+  goalDepth: 30,
   postRadius: 4.5,
   dt: 1 / 60,
   tickRate: 60,
-  playerRadius: 13,
-  ballRadius: 7.5,
-  playerMaxSpeed: 168,
-  playerAccel: 920,
-  ballFriction: 0.986,
-  kickSpeedMin: 190,
-  kickSpeedMax: 430,
-  controlRadius: 22,
-  tackleRadius: 26,
-  kickCooldownTicks: 8,
-  tackleCooldownTicks: 14,
-  kickoffFreezeTicks: 36,
-  maxMatchSec: 48,
-  overtimeMaxSec: 24,
-  scoreToWin: 5,
-});
+  recordStep: 2,
 
-export function buildReplayHighlights(events = []) {
-  const highlights = [];
-  let goalIdx = 0;
-  let tackleIdx = 0;
-  for (const e of events) {
-    if (e.type === 'goal') {
-      goalIdx += 1;
-      highlights.push({
-        id: `hl_goal_${goalIdx}`,
-        kind: e.wallAssist ? 'bank_shot_goal' : 'goal',
-        actorId: e.teamId,
-        peakTick: e.tick,
-        startTick: Math.max(1, e.tick - 90),
-        endTick: e.tick + 24,
-      });
-    } else if (e.type === 'wall_assist') {
-      highlights.push({
-        id: `hl_wall_assist_${highlights.length + 1}`,
-        kind: 'wall_assist',
-        actorId: e.teamId,
-        peakTick: e.tick,
-        startTick: Math.max(1, e.tick - 90),
-        endTick: e.tick + 24,
-      });
-    } else if (e.type === 'tackle') {
-      tackleIdx += 1;
-      if (tackleIdx <= 3) {
-        highlights.push({
-          id: `hl_tackle_${tackleIdx}`,
-          kind: 'tackle',
-          actorId: e.teamId,
-          peakTick: e.tick,
-          startTick: Math.max(1, e.tick - 45),
-          endTick: e.tick + 18,
-        });
-      }
-    } else if (e.type === 'golden_goal') {
-      highlights.push({
-        id: 'hl_golden_goal',
-        kind: 'golden_goal',
-        actorId: e.teamId,
-        peakTick: e.tick,
-        startTick: Math.max(1, e.tick - 90),
-        endTick: e.tick + 24,
-      });
-    }
-  }
-  return highlights;
-}
+  playerRadius: 13,
+  playerMaxSpeed: 142,
+  playerSprintSpeed: 218,
+  carrySpeedFactor: 0.93,
+  playerAccel: 620,
+  turnRate: 11,
+  staminaDrain: 0.34,
+  staminaRegen: 0.13,
+
+  ballRadius: 7.5,
+  ballFriction: 0.9865,
+  airFriction: 0.997,
+  gravity: 235,
+  kickSpeedMin: 190,
+  kickSpeedMax: 610,
+  kickErrorRad: 0.028,
+  controlRadius: 23,
+  controlHeight: 34,
+  trapSpeedOwn: 420,
+  trapSpeedOpponent: 250,
+  saveReach: 31,
+  saveRecoverTicks: 24,
+  kickCooldownTicks: 14,
+
+  tackleRadius: 31,
+  tackleChance: 0.4,
+  tackleCooldownTicks: 48,
+  slideTicks: 34,
+  slideActiveTicks: 24,
+  slideSpeed: 290,
+  slideReach: 27,
+  slideChance: 0.62,
+  slideRecoverTicks: 26,
+  slideCooldownTicks: 270,
+  protectTicks: 26,
+
+  kickoffFreezeTicks: 54,
+  goalPauseTicks: 126,
+  fullTimeTicks: 150,
+  // A game ends when one side reaches scoreToWin. The time cap only stops two teams that cannot score.
+  scoreToWin: 10,
+  maxMatchSec: 900,
+});
 
 export function round1(v) {
   return Math.round(v * 10) / 10;
@@ -244,10 +230,15 @@ export function resolveCage(body, radius, cage, config = ARENA_CONFIG, { bounce 
   return bounced;
 }
 
+function underBar(ball, config) {
+  return (ball.z || 0) < config.goalHeight;
+}
+
 function ballInGoalMouth(ball, config) {
   const gy0 = config.arenaHeight / 2 - config.goalHalf;
   const gy1 = config.arenaHeight / 2 + config.goalHalf;
   if (ball.y < gy0 || ball.y > gy1) return false;
+  if (!ball.inNet && !underBar(ball, config)) return false;
   return ball.x < 0 || ball.x > config.arenaWidth;
 }
 
@@ -259,6 +250,7 @@ export function containBallInCage(ball, config = ARENA_CONFIG) {
   let bounced = false;
 
   if (ballInGoalMouth(ball, config)) {
+    if (ball.z > config.goalHeight - r) ball.z = config.goalHeight - r;
     const gy0 = H / 2 - config.goalHalf + r * 0.2;
     const gy1 = H / 2 + config.goalHalf - r * 0.2;
     if (ball.y < gy0) {
@@ -270,13 +262,14 @@ export function containBallInCage(ball, config = ARENA_CONFIG) {
       if (ball.vy > 0) ball.vy *= -0.82;
       bounced = true;
     }
+    // The net gives; it does not throw the ball back.
     if (ball.x < -config.goalDepth) {
       ball.x = -config.goalDepth;
-      if (ball.vx < 0) ball.vx *= -0.82;
+      if (ball.vx < 0) ball.vx *= -0.12;
       bounced = true;
     } else if (ball.x > W + config.goalDepth) {
       ball.x = W + config.goalDepth;
-      if (ball.vx > 0) ball.vx *= -0.82;
+      if (ball.vx > 0) ball.vx *= -0.12;
       bounced = true;
     }
     return bounced;
@@ -293,7 +286,7 @@ export function containBallInCage(ball, config = ARENA_CONFIG) {
   }
   const gy0 = H / 2 - config.goalHalf;
   const gy1 = H / 2 + config.goalHalf;
-  const inMouthY = ball.y >= gy0 && ball.y <= gy1;
+  const inMouthY = ball.y >= gy0 && ball.y <= gy1 && underBar(ball, config);
   if (!inMouthY && ball.x < r) {
     ball.x = r;
     if (ball.vx < 0) ball.vx *= -0.82;
@@ -326,134 +319,66 @@ export function containBallInCage(ball, config = ARENA_CONFIG) {
   return bounced;
 }
 
-function reflectVelocity(vx, vy, nx, ny, restitution = 0.82) {
-  const vDotN = vx * nx + vy * ny;
-  if (vDotN >= 0) return { vx, vy };
-  return {
-    vx: vx - (1 + restitution) * vDotN * nx,
-    vy: vy - (1 + restitution) * vDotN * ny,
-  };
+const IDLE_ACTION = Object.freeze({
+  mx: 0, my: 0, sprint: false,
+  kick: false, kickDx: 0, kickDy: 0, kickPower: 0.7, kickLoft: 0, kickCurl: 0,
+  tackle: false, slide: false, intent: '',
+});
+
+export function idleTeamDecision() {
+  return { players: [{ ...IDLE_ACTION }, { ...IDLE_ACTION }, { ...IDLE_ACTION }] };
 }
 
-export function predictShotRay(ball, cage, config = ARENA_CONFIG, maxBounces = 2, horizon = 420) {
-  const points = [{ x: round1(ball.x), y: round1(ball.y) }];
-  let x = ball.x;
-  let y = ball.y;
-  let vx = ball.vx;
-  let vy = ball.vy;
-  const speed = hypot2(vx, vy);
-  if (speed < 40) return points;
-  const step = 8;
-  let traveled = 0;
-  let bounces = 0;
-  const radius = config.ballRadius;
-  while (traveled < horizon && bounces <= maxBounces) {
-    const len = hypot2(vx, vy) || 1;
-    x += (vx / len) * step;
-    y += (vy / len) * step;
-    traveled += step;
-    const body = { x, y, vx, vy };
-    let hit = false;
-    for (const wall of cage.walls) {
-      const cp = closestPointOnSegment(body.x, body.y, wall.x1, wall.y1, wall.x2, wall.y2);
-      let dx = body.x - cp.x;
-      let dy = body.y - cp.y;
-      let dist = hypot2(dx, dy);
-      if (dist >= radius) continue;
-      if (dist < 1e-6) {
-        const wx = wall.x2 - wall.x1;
-        const wy = wall.y2 - wall.y1;
-        const wLen = hypot2(wx, wy) || 1;
-        dx = -wy / wLen;
-        dy = wx / wLen;
-        dist = 1;
-      }
-      const nx = dx / dist;
-      const ny = dy / dist;
-      const reflected = reflectVelocity(vx, vy, nx, ny);
-      vx = reflected.vx;
-      vy = reflected.vy;
-      x = cp.x + nx * radius;
-      y = cp.y + ny * radius;
-      points.push({ x: round1(x), y: round1(y) });
-      bounces++;
-      hit = true;
-      break;
-    }
-    if (!hit && (x < -config.goalDepth || x > config.arenaWidth + config.goalDepth || y < 0 || y > config.arenaHeight)) {
-      points.push({ x: round1(x), y: round1(y) });
-      break;
-    }
-  }
-  if (points.length === 1) points.push({ x: round1(x), y: round1(y) });
-  else if (points[points.length - 1].x !== round1(x) || points[points.length - 1].y !== round1(y)) {
-    points.push({ x: round1(x), y: round1(y) });
-  }
-  return points;
-}
-
-function derivePlayerIntent(player, ball, config) {
-  const act = player.lastAction || idlePlayerAction();
-  const slot = (player.slot ?? 0) + 1;
-  if (ball.ownerId === player.id) {
-    if (act.kick) {
-      const goalX = player.team === 0 ? config.arenaWidth : 0;
-      const towardGoal = (goalX - player.x) * (act.kickDx || Math.cos(player.facing)) > 0;
-      return {
-        slot,
-        label: towardGoal && act.kickPower >= 0.72 ? '持球推进' : '持球组织',
-        tag: towardGoal && act.kickPower >= 0.72 ? '射门' : '传球',
-      };
-    }
-    return { slot, label: '持球推进', tag: '带球' };
-  }
-  if (act.tackle) return { slot, label: '盯防持球人', tag: '贴防' };
-  const distBall = hypot2(player.x - ball.x, player.y - ball.y);
-  if (distBall < 90) return { slot, label: '压迫持球点', tag: '压迫' };
-  const ownGoalX = player.team === 0 ? 0 : config.arenaWidth;
-  if (Math.abs(player.x - ownGoalX) < 180) return { slot, label: '回防补位', tag: '保护' };
-  return { slot, label: '无球前插', tag: '接应' };
-}
-
-function idlePlayerAction() {
-  return { mx: 0, my: 0, kick: false, kickDx: 0, kickDy: 0, kickPower: 0.7, tackle: false };
+function finite(v, fallback = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
 }
 
 export function sanitizePlayerAction(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   return {
-    mx: clamp(Number(src.mx) || 0, -1, 1),
-    my: clamp(Number(src.my) || 0, -1, 1),
+    mx: clamp(finite(src.mx), -1, 1),
+    my: clamp(finite(src.my), -1, 1),
+    sprint: Boolean(src.sprint),
     kick: Boolean(src.kick),
-    kickDx: Number.isFinite(Number(src.kickDx)) ? Number(src.kickDx) : 0,
-    kickDy: Number.isFinite(Number(src.kickDy)) ? Number(src.kickDy) : 0,
-    kickPower: clamp(Number(src.kickPower) || 0.7, 0, 1),
+    kickDx: finite(src.kickDx),
+    kickDy: finite(src.kickDy),
+    kickPower: clamp(finite(src.kickPower, 0.7), 0, 1),
+    kickLoft: clamp(finite(src.kickLoft), 0, 1),
+    kickCurl: clamp(finite(src.kickCurl), -1, 1),
     tackle: Boolean(src.tackle),
+    slide: Boolean(src.slide),
+    intent: typeof src.intent === 'string' ? src.intent.replace(/[^\p{L}\p{N} ]/gu, '').slice(0, 10) : '',
   };
 }
 
 export function sanitizeTeamDecision(raw) {
-  const players = [];
-  for (let i = 0; i < 3; i++) {
-    players.push(sanitizePlayerAction(raw?.players?.[i]));
-  }
-  return { players };
+  return { players: [0, 1, 2].map((i) => sanitizePlayerAction(raw?.players?.[i])) };
 }
 
-function kickoffSlots(config) {
-  const cy = config.arenaHeight / 2;
-  return {
-    home: [
-      { x: 168, y: cy - 92 },
-      { x: 214, y: cy },
-      { x: 168, y: cy + 92 },
-    ],
-    away: [
-      { x: config.arenaWidth - 168, y: cy - 92 },
-      { x: config.arenaWidth - 214, y: cy },
-      { x: config.arenaWidth - 168, y: cy + 92 },
-    ],
-  };
+const HIGHLIGHT_WINDOW = { goal: [130, 40], save: [70, 30], post: [70, 30], slide_tackle: [40, 40] };
+
+export function buildReplayHighlights(events = []) {
+  const picked = [];
+  const counts = {};
+  const limit = { goal: 99, save: 3, post: 2, slide_tackle: 3 };
+  for (const e of events) {
+    const kind = e.type === 'goal' && e.bank ? 'bank_goal' : e.type;
+    if (!HIGHLIGHT_WINDOW[e.type]) continue;
+    counts[e.type] = (counts[e.type] || 0) + 1;
+    if (counts[e.type] > limit[e.type]) continue;
+    const [before, after] = HIGHLIGHT_WINDOW[e.type];
+    picked.push({
+      id: `hl_${e.type}_${counts[e.type]}`,
+      kind,
+      actorId: e.teamId,
+      playerId: e.playerId ?? null,
+      peakTick: e.tick,
+      startTick: Math.max(1, e.tick - before),
+      endTick: e.tick + after,
+    });
+  }
+  return picked;
 }
 
 export class FootballMatchEngine {
@@ -461,83 +386,62 @@ export class FootballMatchEngine {
     seed,
     participants,
     matchId = `football_seed_${seed}`,
-    tournamentId = 'slice_street_football_3v3',
+    tournamentId = 'street_football_3v3',
     config = ARENA_CONFIG,
   }) {
     this.seed = seed >>> 0;
     this.matchId = matchId;
     this.tournamentId = tournamentId;
     this.config = config;
-    this.rng = createRng(this.seed);
+    this.rng = createRng(this.seed ^ 0x5bd1e995);
+    for (let i = 0; i < 8; i++) this.rng.next();
     this.cage = buildCageWalls(config);
+    this.participants = participants.map((p, idx) => ({ ...p, seat: idx }));
+
     this.tick = 0;
-    this.timeSec = 0;
+    this.clockTicks = 0;
     this.finished = false;
     this.winnerId = null;
-    this.overtime = false;
-    this.goldenGoal = false;
-    this.kickoffTeam = 0;
-    this.freezeTicks = config.kickoffFreezeTicks;
+    this.forfeitId = null;
     this.score = [0, 0];
     this.events = [];
-    this.frames = [];
-
-    this.participants = participants.map((p, idx) => ({ ...p, seat: idx }));
-    const slots = kickoffSlots(config);
-    this.players = [];
-    for (let team = 0; team < 2; team++) {
-      const teamSlots = team === 0 ? slots.home : slots.away;
-      for (let slot = 0; slot < 3; slot++) {
-        const spec = this.participants[team];
-        this.players.push({
-          id: `${spec.id}#${slot}`,
-          teamId: spec.id,
-          team,
-          slot,
-          x: teamSlots[slot].x,
-          y: teamSlots[slot].y,
-          vx: 0,
-          vy: 0,
-          facing: team === 0 ? 0 : Math.PI,
-          kickCd: 0,
-          tackleCd: 0,
-          lastAction: idlePlayerAction(),
-        });
-      }
-    }
-
-    this.ball = {
-      x: config.arenaWidth / 2,
-      y: config.arenaHeight / 2,
-      vx: 0,
-      vy: 0,
-      ownerId: null,
-    };
-    this.lastKick = null;
-    this.ballBouncedSinceKick = false;
-    this.wallBounceLatch = false;
     this.possessionTicks = [0, 0];
+    this.distance = [0, 0, 0, 0, 0, 0];
 
-    this.events.push({
-      tick: 0,
-      t: 0,
-      type: 'kickoff',
-      team: this.kickoffTeam,
-    });
+    this.rows = [];
+    this.rowTicks = [];
+    this.trace = [];
+    this.intentTable = [''];
+    this.intentIndex = new Map([['', 0]]);
+
+    this.players = this.participants.flatMap((spec, team) =>
+      [0, 1, 2].map((slot) => ({
+        id: `${spec.id}#${slot}`,
+        index: team * 3 + slot,
+        teamId: spec.id,
+        team,
+        slot,
+        stamina: 1,
+        action: { ...IDLE_ACTION },
+      })),
+    );
+    this.ball = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, ownerId: null, inNet: false };
+    this._kickoff(this.rng.next() < 0.5 ? 0 : 1);
+  }
+
+  get timeSec() {
+    return this.clockTicks * this.config.dt;
   }
 
   getStaticConfig() {
+    const c = this.config;
     return {
-      arenaWidth: this.config.arenaWidth,
-      arenaHeight: this.config.arenaHeight,
-      bevel: this.config.bevel,
-      goalHalf: this.config.goalHalf,
-      dt: this.config.dt,
-      playerRadius: this.config.playerRadius,
-      ballRadius: this.config.ballRadius,
-      playerMaxSpeed: this.config.playerMaxSpeed,
-      controlRadius: this.config.controlRadius,
-      tackleRadius: this.config.tackleRadius,
+      arenaWidth: c.arenaWidth, arenaHeight: c.arenaHeight, bevel: c.bevel,
+      goalHalf: c.goalHalf, goalHeight: c.goalHeight, dt: c.dt,
+      playerRadius: c.playerRadius, ballRadius: c.ballRadius,
+      playerMaxSpeed: c.playerMaxSpeed, playerSprintSpeed: c.playerSprintSpeed,
+      kickSpeedMin: c.kickSpeedMin, kickSpeedMax: c.kickSpeedMax,
+      controlRadius: c.controlRadius, tackleRadius: c.tackleRadius,
     };
   }
 
@@ -549,525 +453,632 @@ export class FootballMatchEngine {
     return this.players.filter((p) => p.team === team);
   }
 
-  resetKickoff(concedingTeam) {
-    const slots = kickoffSlots(this.config);
+  _event(type, extra = {}) {
+    const e = { tick: this.tick, t: round2(this.timeSec), type, ...extra };
+    this.events.push(e);
+    return e;
+  }
+
+  _kickoff(team) {
+    const { arenaWidth: W, arenaHeight: H } = this.config;
+    const cx = W / 2;
+    const cy = H / 2;
+    const jitter = () => (this.rng.next() - 0.5) * 30;
     for (const p of this.players) {
-      const teamSlots = p.team === 0 ? slots.home : slots.away;
-      p.x = teamSlots[p.slot].x;
-      p.y = teamSlots[p.slot].y;
+      const dir = p.team === 0 ? 1 : -1;
+      const kicker = p.team === team && p.slot === 1;
+      const depth = kicker ? 22 : p.slot === 1 ? 250 : p.team === team ? 90 : 190;
+      p.x = cx - dir * depth + (kicker ? 0 : jitter());
+      p.y = cy + (p.slot - 1) * (p.team === team ? 130 : 96) + (kicker ? 0 : jitter());
       p.vx = 0;
       p.vy = 0;
       p.facing = p.team === 0 ? 0 : Math.PI;
       p.kickCd = 0;
       p.tackleCd = 0;
+      p.slideCd = Math.min(p.slideCd || 0, 60);
+      p.slide = 0;
+      p.down = 0;
+      p.stumble = 0;
+      p.dribble = 0;
+      p.stamina = Math.min(1, p.stamina + 0.35);
     }
-    this.ball.x = this.config.arenaWidth / 2;
-    this.ball.y = this.config.arenaHeight / 2;
-    this.ball.vx = 0;
-    this.ball.vy = 0;
-    this.ball.ownerId = null;
-    this.lastKick = null;
-    this.ballBouncedSinceKick = false;
-    this.wallBounceLatch = false;
-    this.kickoffTeam = concedingTeam;
-    this.freezeTicks = this.config.kickoffFreezeTicks;
-    this.events.push({
-      tick: this.tick,
-      t: round2(this.timeSec),
-      type: 'kickoff',
-      team: this.kickoffTeam,
-    });
+    Object.assign(this.ball, { x: cx, y: cy, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, ownerId: null, inNet: false });
+    this.ownedSince = 0;
+    this.kick = null;
+    this.assist = null;
+    this.wallLatch = false;
+    this.kickoffTeam = team;
+    this.phase = PHASE.KICKOFF;
+    this.phaseTicks = this.config.kickoffFreezeTicks;
+    this._event('kickoff', { team, teamId: this.participants[team].id });
   }
 
   buildWorldState(teamId) {
     const self = this.participants.find((p) => p.id === teamId);
     const opp = this.participants.find((p) => p.id !== teamId);
-    const tickSeed = (this.seed ^ (this.tick * 2654435761) ^ ((self?.seat || 0) * 1597334677)) >>> 0;
-    const packPlayer = (p) => ({
-      id: p.id,
-      slot: p.slot,
-      x: round2(p.x),
-      y: round2(p.y),
-      vx: round2(p.vx),
-      vy: round2(p.vy),
+    const c = this.config;
+    const pack = (p) => ({
+      id: p.id, slot: p.slot,
+      x: round2(p.x), y: round2(p.y), vx: round2(p.vx), vy: round2(p.vy),
+      stamina: round2(p.stamina),
       hasBall: this.ball.ownerId === p.id,
+      canTackle: p.tackleCd <= 0 && this._free(p),
+      canSlide: p.slideCd <= 0 && this._free(p) && p.stamina > 0.2,
+      down: !this._free(p),
     });
+    const owner = this.playerById(this.ball.ownerId);
     return {
       tick: this.tick,
       timeSec: round3(this.timeSec),
-      rngSeed: tickSeed,
-      cage: {
-        width: this.config.arenaWidth,
-        height: this.config.arenaHeight,
-        bevel: this.config.bevel,
-        goalHalf: this.config.goalHalf,
-        goalY: this.config.arenaHeight / 2,
-      },
+      scoreToWin: c.scoreToWin,
+      rngSeed: (this.seed ^ Math.imul(this.tick, 2654435761) ^ Math.imul(self.seat + 1, 1597334677)) >>> 0,
+      cage: { width: c.arenaWidth, height: c.arenaHeight, bevel: c.bevel, goalHalf: c.goalHalf, goalHeight: c.goalHeight, goalY: c.arenaHeight / 2 },
       score: { home: this.score[0], away: this.score[1] },
-      freeze: this.freezeTicks > 0,
-      overtime: this.overtime,
+      freeze: this.phase !== PHASE.LIVE,
       ball: {
-        x: round2(this.ball.x),
-        y: round2(this.ball.y),
-        vx: round2(this.ball.vx),
-        vy: round2(this.ball.vy),
+        x: round2(this.ball.x), y: round2(this.ball.y), z: round2(this.ball.z),
+        vx: round2(this.ball.vx), vy: round2(this.ball.vy), vz: round2(this.ball.vz),
         ownerId: this.ball.ownerId,
-        ownerTeam: this.ball.ownerId ? this.playerById(this.ball.ownerId)?.team ?? null : null,
+        ownerTeam: owner ? owner.team : null,
+        protected: Boolean(owner) && this.ownedSince < c.protectTicks,
       },
       self: {
-        id: self.id,
-        seat: self.seat,
-        attackDir: self.seat === 0 ? 1 : -1,
-        score: this.score[self.seat],
-        players: this.teamPlayers(self.seat).map(packPlayer),
+        id: self.id, seat: self.seat, attackDir: self.seat === 0 ? 1 : -1, score: this.score[self.seat],
+        players: this.teamPlayers(self.seat).map(pack),
       },
-      opponents: {
-        id: opp.id,
-        seat: opp.seat,
-        players: this.teamPlayers(opp.seat).map(packPlayer),
-      },
+      opponents: { id: opp.id, seat: opp.seat, players: this.teamPlayers(opp.seat).map(pack) },
     };
   }
 
-  _applyTeamDecision(team, decision) {
+  _free(p) {
+    return p.slide <= 0 && p.down <= 0 && p.stumble <= 0;
+  }
+
+  _applyDecision(team, decision) {
     const clean = sanitizeTeamDecision(decision);
-    const members = this.teamPlayers(team);
-    for (let i = 0; i < 3; i++) {
-      members[i].lastAction = clean.players[i];
+    for (const p of this.teamPlayers(team)) p.action = clean.players[p.slot];
+  }
+
+  /** Celebration and walk-back while the ball is dead. The policies are not consulted. */
+  _scriptDeadBall() {
+    const { arenaWidth: W, arenaHeight: H } = this.config;
+    const goal = this.lastGoal;
+    for (const p of this.players) {
+      p.action = { ...IDLE_ACTION };
+      if (this.phase !== PHASE.GOAL || !goal) continue;
+      const scorer = this.playerById(goal.playerId);
+      let tx;
+      let ty;
+      let pace;
+      if (p.team === goal.team && scorer) {
+        const cornerX = goal.team === 0 ? W - 120 : 120;
+        const cornerY = scorer.y < H / 2 ? 74 : H - 74;
+        const isScorer = p.id === scorer.id;
+        tx = isScorer ? cornerX : scorer.x - (goal.team === 0 ? 34 : -34);
+        ty = isScorer ? cornerY : scorer.y + (p.slot - 1) * 30;
+        pace = isScorer ? 0.95 : 0.85;
+        p.action.intent = isScorer ? '进球庆祝' : '跟上庆祝';
+      } else {
+        tx = p.team === 0 ? W / 2 - 170 : W / 2 + 170;
+        ty = H / 2 + (p.slot - 1) * 110;
+        pace = 0.38;
+        p.action.intent = '走回中圈';
+      }
+      const d = Math.hypot(tx - p.x, ty - p.y);
+      if (d > 10) {
+        p.action.mx = ((tx - p.x) / d) * pace;
+        p.action.my = ((ty - p.y) / d) * pace;
+      }
     }
   }
 
-  _movePlayers(dt) {
+  _startSlide(p) {
+    const a = p.action;
+    const len = Math.hypot(a.mx, a.my);
+    p.slideDx = len > 0.1 ? a.mx / len : Math.cos(p.facing);
+    p.slideDy = len > 0.1 ? a.my / len : Math.sin(p.facing);
+    p.facing = Math.atan2(p.slideDy, p.slideDx);
+    p.slide = this.config.slideTicks;
+    p.slideHit = false;
+    p.slideCd = this.config.slideCooldownTicks;
+    p.stamina = Math.max(0, p.stamina - 0.12);
+    this._event('slide', { playerId: p.id, teamId: p.teamId, x: round1(p.x), y: round1(p.y) });
+  }
+
+  _movePlayers() {
+    const c = this.config;
+    const { dt } = c;
     for (const p of this.players) {
-      const act = p.lastAction;
-      let mx = act.mx;
-      let my = act.my;
-      const mag = hypot2(mx, my);
-      if (mag > 1) {
-        mx /= mag;
-        my /= mag;
+      const a = p.action;
+      if (p.slide <= 0 && a.slide && p.slideCd <= 0 && this._free(p) && p.stamina > 0.2 && this.ball.ownerId !== p.id && this.phase === PHASE.LIVE) {
+        this._startSlide(p);
       }
-      const targetVx = mx * this.config.playerMaxSpeed;
-      const targetVy = my * this.config.playerMaxSpeed;
-      const ax = clamp(targetVx - p.vx, -this.config.playerAccel * dt, this.config.playerAccel * dt);
-      const ay = clamp(targetVy - p.vy, -this.config.playerAccel * dt, this.config.playerAccel * dt);
-      p.vx += ax;
-      p.vy += ay;
-      if (mag < 0.08) {
-        p.vx *= 0.78;
-        p.vy *= 0.78;
+      const x0 = p.x;
+      const y0 = p.y;
+      p.sprinting = false;
+      if (p.slide > 0) {
+        const speed = c.slideSpeed * Math.pow(p.slide / c.slideTicks, 0.8);
+        p.vx = p.slideDx * speed;
+        p.vy = p.slideDy * speed;
+        p.slide -= 1;
+        if (p.slide === 0) p.down = c.slideRecoverTicks;
+      } else if (p.down > 0) {
+        p.vx *= 0.7;
+        p.vy *= 0.7;
+        p.down -= 1;
+      } else {
+        const mag = Math.min(1, hypot2(a.mx, a.my));
+        const canSprint = a.sprint && p.stamina > 0.04 && mag > 0.6 && p.stumble <= 0;
+        let top = canSprint ? c.playerSprintSpeed : c.playerMaxSpeed;
+        if (this.ball.ownerId === p.id) top *= c.carrySpeedFactor;
+        if (p.stumble > 0) {
+          top *= 0.3;
+          p.stumble -= 1;
+        }
+        const ux = mag > 1e-6 ? a.mx / Math.max(1, hypot2(a.mx, a.my)) : 0;
+        const uy = mag > 1e-6 ? a.my / Math.max(1, hypot2(a.mx, a.my)) : 0;
+        let dvx = ux * top - p.vx;
+        let dvy = uy * top - p.vy;
+        const dv = hypot2(dvx, dvy);
+        const maxDv = c.playerAccel * dt;
+        if (dv > maxDv) {
+          dvx *= maxDv / dv;
+          dvy *= maxDv / dv;
+        }
+        p.vx += dvx;
+        p.vy += dvy;
+        const speed = hypot2(p.vx, p.vy);
+        p.sprinting = canSprint && speed > c.playerMaxSpeed * 1.04;
+        const want = speed > 14 ? Math.atan2(p.vy, p.vx) : Math.atan2(this.ball.y - p.y, this.ball.x - p.x);
+        let turn = want - p.facing;
+        while (turn > Math.PI) turn -= Math.PI * 2;
+        while (turn < -Math.PI) turn += Math.PI * 2;
+        p.facing += clamp(turn, -c.turnRate * dt, c.turnRate * dt);
+        if (p.facing > Math.PI) p.facing -= Math.PI * 2;
+        if (p.facing < -Math.PI) p.facing += Math.PI * 2;
       }
+      p.stamina = clamp(p.stamina + (p.sprinting ? -c.staminaDrain : c.staminaRegen) * dt, 0, 1);
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      if (mag > 0.12) p.facing = Math.atan2(my, mx);
-      resolveCage(p, this.config.playerRadius, this.cage, this.config, { bounce: false, allowGoalMouth: false });
-      if (p.kickCd > 0) p.kickCd--;
-      if (p.tackleCd > 0) p.tackleCd--;
+      resolveCage(p, c.playerRadius, this.cage, c, { bounce: false, allowGoalMouth: false });
+      if (p.kickCd > 0) p.kickCd -= 1;
+      if (p.tackleCd > 0) p.tackleCd -= 1;
+      if (p.slideCd > 0) p.slideCd -= 1;
+      const moved = hypot2(p.x - x0, p.y - y0);
+      p.dribble += moved;
+      this.distance[p.index] += moved;
     }
 
-    const minDist = this.config.playerRadius * 2;
-    for (let i = 0; i < this.players.length; i++) {
-      for (let j = i + 1; j < this.players.length; j++) {
+    const minDist = c.playerRadius * 2;
+    for (let i = 0; i < 6; i++) {
+      for (let j = i + 1; j < 6; j++) {
         const a = this.players[i];
         const b = this.players[j];
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const d = hypot2(dx, dy);
-        if (d < minDist && d > 1e-8) {
-          const push = (minDist - d) * 0.5;
-          const nx = dx / d;
-          const ny = dy / d;
-          a.x -= nx * push;
-          a.y -= ny * push;
-          b.x += nx * push;
-          b.y += ny * push;
-          resolveCage(a, this.config.playerRadius, this.cage, this.config, { bounce: false });
-          resolveCage(b, this.config.playerRadius, this.cage, this.config, { bounce: false });
-        }
+        if (d >= minDist || d < 1e-8 || a.slide > 0 || b.slide > 0) continue;
+        const push = (minDist - d) * 0.5;
+        a.x -= (dx / d) * push;
+        a.y -= (dy / d) * push;
+        b.x += (dx / d) * push;
+        b.y += (dy / d) * push;
+        resolveCage(a, c.playerRadius, this.cage, c, { bounce: false });
+        resolveCage(b, c.playerRadius, this.cage, c, { bounce: false });
       }
     }
   }
 
-  _nearestPlayerToBall() {
+  _pressure(p) {
+    let nearest = Infinity;
+    for (const q of this.players) if (q.team !== p.team) nearest = Math.min(nearest, hypot2(q.x - p.x, q.y - p.y));
+    return clamp(1 - (nearest - 26) / 50, 0, 1);
+  }
+
+  _tryKick() {
+    const c = this.config;
+    const owner = this.playerById(this.ball.ownerId);
+    if (!owner || !owner.action.kick || owner.kickCd > 0 || owner.stumble > 0) return;
+    const a = owner.action;
+    let angle = hypot2(a.kickDx, a.kickDy) < 1e-6 ? owner.facing : Math.atan2(a.kickDy, a.kickDx);
+    const power = a.kickPower;
+    const spread = c.kickErrorRad * (0.6 + 1.6 * power * power) * (1 + 1.1 * this._pressure(owner)) * (1.35 - 0.35 * owner.stamina);
+    angle += (this.rng.next() + this.rng.next() + this.rng.next() - 1.5) * 1.6 * spread;
+    const speed = (c.kickSpeedMin + (c.kickSpeedMax - c.kickSpeedMin) * power) * (0.96 + 0.08 * this.rng.next());
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const loft = a.kickLoft;
+
+    // A driven ball aimed at (or banked towards) the goal is a shot; anything softer is a pass.
+    const goalX = owner.team === 0 ? c.arenaWidth : 0;
+    const type = (goalX - owner.x) * dx > 0 && power >= 0.74 && Math.abs(goalX - owner.x) < 520 ? 'shot' : 'pass';
+    const style = loft > 0.25 ? 'lob' : Math.abs(a.kickCurl) > 0.25 ? 'curve' : 'ground';
+
+    const reach = c.playerRadius + c.ballRadius + 1.5;
+    Object.assign(this.ball, {
+      ownerId: null,
+      x: owner.x + dx * reach,
+      y: owner.y + dy * reach,
+      z: 0,
+      vx: dx * speed * (1 - 0.3 * loft),
+      vy: dy * speed * (1 - 0.3 * loft),
+      vz: loft > 0.05 ? 40 + 165 * loft : 0,
+      spin: a.kickCurl,
+    });
+    owner.kickCd = c.kickCooldownTicks;
+    owner.facing = angle > Math.PI ? angle - 2 * Math.PI : angle < -Math.PI ? angle + 2 * Math.PI : angle;
+    this.kick = { type, style, playerId: owner.id, team: owner.team, tick: this.tick, bounces: 0 };
+    this._event(type, {
+      playerId: owner.id, teamId: owner.teamId, style, power: round2(power),
+      x: round1(owner.x), y: round1(owner.y), a: round2(angle),
+    });
+  }
+
+  _challenges() {
+    const c = this.config;
+    // Alternate which side is resolved first so neither seat has a structural edge.
+    const order = this.tick % 2 === 0 ? this.players : [...this.players].reverse();
+    for (const p of order) {
+      const carrier = this.playerById(this.ball.ownerId);
+      const protectedBall = this.ownedSince < c.protectTicks;
+
+      if (p.slide > c.slideTicks - c.slideActiveTicks && !p.slideHit) {
+        const tipX = p.x + p.slideDx * 14;
+        const tipY = p.y + p.slideDy * 14;
+        const onBall = this.ball.z < 14 && hypot2(tipX - this.ball.x, tipY - this.ball.y) < c.slideReach;
+        if (carrier && carrier.team !== p.team && (onBall || hypot2(tipX - carrier.x, tipY - carrier.y) < c.slideReach)) {
+          p.slideHit = true;
+          const won = !protectedBall && this.rng.next() < c.slideChance;
+          this._event(won ? 'slide_tackle' : 'slide_evaded', { playerId: p.id, victimId: carrier.id, teamId: p.teamId, x: round1(carrier.x), y: round1(carrier.y) });
+          if (won) {
+            carrier.stumble = 34;
+            carrier.kickCd = Math.max(carrier.kickCd, 22);
+            const kickAngle = Math.atan2(p.slideDy, p.slideDx) + (this.rng.next() - 0.5) * 1.4;
+            this._looseBall(kickAngle, 170 + this.rng.next() * 90, 30);
+          }
+        } else if (!carrier && onBall && this.kick?.playerId !== p.id) {
+          p.slideHit = true;
+          this._event('slide_block', { playerId: p.id, teamId: p.teamId, x: round1(this.ball.x), y: round1(this.ball.y) });
+          this._looseBall(Math.atan2(p.slideDy, p.slideDx) + (this.rng.next() - 0.5), 200, 40);
+        }
+        continue;
+      }
+
+      if (!carrier || carrier.team === p.team || protectedBall) continue;
+      if (!p.action.tackle || p.tackleCd > 0 || !this._free(p)) continue;
+      if (hypot2(p.x - carrier.x, p.y - carrier.y) > c.tackleRadius) continue;
+      p.tackleCd = c.tackleCooldownTicks;
+      const chance = c.tackleChance + 0.12 * (p.stamina - carrier.stamina);
+      if (this.rng.next() < chance) {
+        this._event('steal', { playerId: p.id, victimId: carrier.id, teamId: p.teamId, x: round1(p.x), y: round1(p.y) });
+        carrier.kickCd = Math.max(carrier.kickCd, 18);
+        carrier.stumble = 14;
+        this._give(p);
+        this.kick = null;
+        this.assist = null;
+      } else {
+        p.stumble = 16;
+        this._event('tackle_missed', { playerId: p.id, victimId: carrier.id, teamId: p.teamId });
+      }
+    }
+  }
+
+  _looseBall(angle, speed, vz) {
+    Object.assign(this.ball, { ownerId: null, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, vz, spin: 0 });
+    this.kick = null;
+    this.assist = null;
+  }
+
+  _give(p) {
+    this.ball.ownerId = p.id;
+    this.ball.spin = 0;
+    this.ownedSince = 0;
+    p.dribble = 0;
+  }
+
+  _carryBall(owner) {
+    const c = this.config;
+    // The ball rolls ahead of the foot and is touched again roughly every stride and a half.
+    const speed = hypot2(owner.vx, owner.vy);
+    const touch = Math.abs(Math.sin(owner.dribble / 21)) * 9 * Math.min(1, speed / c.playerMaxSpeed);
+    const hold = c.playerRadius + c.ballRadius - 1 + touch;
+    this.ball.x += (owner.x + Math.cos(owner.facing) * hold - this.ball.x) * 0.45;
+    this.ball.y += (owner.y + Math.sin(owner.facing) * hold - this.ball.y) * 0.45;
+    this.ball.z *= 0.7;
+    this.ball.vx = owner.vx;
+    this.ball.vy = owner.vy;
+    this.ball.vz = 0;
+    containBallInCage(this.ball, c);
+    this.ownedSince += 1;
+  }
+
+  _flyBall() {
+    const c = this.config;
+    const b = this.ball;
+    const { dt } = c;
+    const airborne = b.z > 0.5 || b.vz > 0;
+    if (Math.abs(b.spin) > 0.01) {
+      const w = b.spin * (airborne ? 1.0 : 1.1) * dt;
+      const cos = Math.cos(w);
+      const sin = Math.sin(w);
+      [b.vx, b.vy] = [b.vx * cos - b.vy * sin, b.vx * sin + b.vy * cos];
+      b.spin *= 0.988;
+    }
+    const drag = airborne ? c.airFriction : c.ballFriction;
+    b.vx *= drag;
+    b.vy *= drag;
+    if (airborne) {
+      b.vz -= c.gravity * dt;
+      b.z += b.vz * dt;
+      if (b.z <= 0) {
+        b.z = 0;
+        b.vz = b.vz < -42 ? -b.vz * 0.52 : 0;
+        b.vx *= 0.88;
+        b.vy *= 0.88;
+      }
+    }
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+
+    const nearPost = this.cage.posts.some((q) => b.z < c.goalHeight && hypot2(b.x - q.x, b.y - q.y) < c.ballRadius + c.postRadius);
+    const overBar = b.z >= c.goalHeight - 2 && b.z < c.goalHeight + 12 && Math.abs(b.y - c.arenaHeight / 2) < c.goalHalf && (b.x < c.ballRadius || b.x > c.arenaWidth - c.ballRadius);
+    const hit = resolveCage(b, c.ballRadius, this.cage, c, { bounce: true, allowGoalMouth: true });
+    const contained = containBallInCage(b, c);
+    if (!hit && !contained) {
+      this.wallLatch = false;
+      return;
+    }
+    if (this.wallLatch || b.inNet) return;
+    this.wallLatch = true;
+    b.spin *= 0.3;
+    if (hypot2(b.vx, b.vy) < 25) return;
+    if (this.kick) this.kick.bounces += 1;
+    const at = { x: round1(b.x), y: round1(b.y), z: round1(b.z) };
+    if ((nearPost || overBar) && this.kick?.type === 'shot') {
+      this._event('post', { ...at, playerId: this.kick.playerId, teamId: this.participants[this.kick.team].id, bar: overBar && !nearPost });
+    } else {
+      this._event('wall_bounce', at);
+    }
+  }
+
+  _contactFreeBall() {
+    const c = this.config;
+    const b = this.ball;
+    const speed = hypot2(b.vx, b.vy);
     let best = null;
     let bestD = Infinity;
     for (const p of this.players) {
-      const d = hypot2(p.x - this.ball.x, p.y - this.ball.y);
+      if (!this._free(p)) continue;
+      if (this.kick?.playerId === p.id && this.tick - this.kick.tick < 16) continue;
+      const d = hypot2(p.x - b.x, p.y - b.y);
       if (d < bestD) {
         bestD = d;
         best = p;
       }
     }
-    return { player: best, dist: bestD };
-  }
+    if (!best) return;
+    const own = this.kick && this.kick.team === best.team;
+    const limit = !this.kick || own ? c.trapSpeedOwn : c.trapSpeedOpponent;
 
-  _tryClaimAndDribble() {
-    const owner = this.ball.ownerId ? this.playerById(this.ball.ownerId) : null;
-    if (owner) {
-      const hold = this.config.playerRadius + this.config.ballRadius + 2.2;
-      this.ball.x = owner.x + Math.cos(owner.facing) * hold;
-      this.ball.y = owner.y + Math.sin(owner.facing) * hold;
-      this.ball.vx = owner.vx;
-      this.ball.vy = owner.vy;
-      const hitWall = resolveCage(this.ball, this.config.ballRadius, this.cage, this.config, { bounce: true, allowGoalMouth: true });
-      const contained = containBallInCage(this.ball, this.config);
-      if (hitWall || contained) {
-        this._noteWallBounce();
-      } else {
-        this.wallBounceLatch = false;
-      }
+    if (bestD <= c.controlRadius && b.z < c.controlHeight && speed < limit) {
+      this._claim(best);
       return;
     }
 
-    const speed = hypot2(this.ball.vx, this.ball.vy);
-    const { player, dist } = this._nearestPlayerToBall();
-    if (player && dist <= this.config.controlRadius && speed < 260) {
-      this.ball.ownerId = player.id;
-      this.lastKick = this.lastKick && this.lastKick.team === player.team ? this.lastKick : null;
-      this.events.push({
-        tick: this.tick,
-        t: round2(this.timeSec),
-        type: 'possess',
-        playerId: player.id,
-        teamId: player.teamId,
-      });
-    }
-  }
+    if (own || !this.kick) return;
+    const ownGoalX = best.team === 0 ? 0 : c.arenaWidth;
+    const guarding = this.kick.type === 'shot' && Math.abs(best.x - ownGoalX) < 150 && this.tick - this.kick.tick > 9;
+    const reach = guarding ? c.saveReach : c.playerRadius + c.ballRadius - 2;
+    if (bestD > reach || b.z > (guarding ? 50 : 38) || this.kick.touchedBy === best.id) return;
+    this.kick.touchedBy = best.id;
 
-  _tryKickAndTackle() {
-    const owner = this.ball.ownerId ? this.playerById(this.ball.ownerId) : null;
+    const toGoal = (ownGoalX - b.x) * b.vx > 0;
+    const crossY = b.y + (b.vy / (b.vx || 1e-6)) * (ownGoalX - b.x);
+    const onTarget = toGoal && Math.abs(crossY - c.arenaHeight / 2) < c.goalHalf + 6;
+    // A full-stretch save can be beaten by pace; a body block cannot.
+    if (guarding && bestD > c.playerRadius + c.ballRadius && this.rng.next() < 0.18 + speed / 1900) return;
 
-    if (owner && owner.lastAction.kick && owner.kickCd <= 0) {
-      let dx = owner.lastAction.kickDx;
-      let dy = owner.lastAction.kickDy;
-      if (hypot2(dx, dy) < 1e-6) {
-        dx = Math.cos(owner.facing);
-        dy = Math.sin(owner.facing);
-      }
-      const len = hypot2(dx, dy) || 1;
-      dx /= len;
-      dy /= len;
-      const power = owner.lastAction.kickPower;
-      const speed = this.config.kickSpeedMin + (this.config.kickSpeedMax - this.config.kickSpeedMin) * power;
-      this.ball.ownerId = null;
-      this.ball.vx = dx * speed;
-      this.ball.vy = dy * speed;
-      this.ball.x = owner.x + dx * (this.config.playerRadius + this.config.ballRadius + 1.5);
-      this.ball.y = owner.y + dy * (this.config.playerRadius + this.config.ballRadius + 1.5);
-      owner.kickCd = this.config.kickCooldownTicks;
-      const goalX = owner.team === 0 ? this.config.arenaWidth : 0;
-      const towardGoal = (goalX - owner.x) * dx > 0 && Math.abs(dy) < 0.72;
-      const kickType = towardGoal && power >= 0.72 ? 'shot' : 'pass';
-      this.lastKick = {
-        type: kickType,
-        playerId: owner.id,
-        team: owner.team,
-        teamId: owner.teamId,
-        x: owner.x,
-        y: owner.y,
-        dx,
-        dy,
-        tick: this.tick,
-      };
-      this.ballBouncedSinceKick = false;
-      this.events.push({
-        tick: this.tick,
-        t: round2(this.timeSec),
-        type: kickType,
-        playerId: owner.id,
-        teamId: owner.teamId,
-        power: round2(power),
-        x: round1(this.ball.x),
-        y: round1(this.ball.y),
-        dx: round2(dx),
-        dy: round2(dy),
-      });
-      return;
-    }
-
-    if (!owner) return;
-    for (const p of this.players) {
-      if (p.team === owner.team) continue;
-      if (!p.lastAction.tackle || p.tackleCd > 0) continue;
-      const d = hypot2(p.x - owner.x, p.y - owner.y);
-      if (d <= this.config.tackleRadius) {
-        this.ball.ownerId = p.id;
-        p.tackleCd = this.config.tackleCooldownTicks;
-        owner.kickCd = Math.max(owner.kickCd, 6);
-        this.lastKick = null;
-        this.ballBouncedSinceKick = false;
-        this.events.push({
-          tick: this.tick,
-          t: round2(this.timeSec),
-          type: 'tackle',
-          playerId: p.id,
-          victimId: owner.id,
-          teamId: p.teamId,
-        });
-        break;
-      }
-    }
-  }
-
-  _stepFreeBall(dt) {
-    if (this.ball.ownerId) return;
-    this.ball.vx *= this.config.ballFriction;
-    this.ball.vy *= this.config.ballFriction;
-    this.ball.x += this.ball.vx * dt;
-    this.ball.y += this.ball.vy * dt;
-    const hitWall = resolveCage(this.ball, this.config.ballRadius, this.cage, this.config, { bounce: true, allowGoalMouth: true });
-    const contained = containBallInCage(this.ball, this.config);
-    if (hitWall || contained) {
-      this._noteWallBounce();
-    } else {
-      this.wallBounceLatch = false;
-    }
-  }
-
-  _noteWallBounce() {
-    this.ballBouncedSinceKick = true;
-    if (this.wallBounceLatch) return;
-    this.wallBounceLatch = true;
-    this.events.push({
-      tick: this.tick,
-      t: round2(this.timeSec),
-      type: 'wall_bounce',
-      x: round1(this.ball.x),
-      y: round1(this.ball.y),
-      vx: round1(this.ball.vx),
-      vy: round1(this.ball.vy),
+    const isSave = guarding && onTarget;
+    this._event(isSave ? 'save' : 'block', {
+      playerId: best.id, teamId: best.teamId, shooterId: this.kick.playerId,
+      x: round1(b.x), y: round1(b.y), z: round1(b.z), side: (b.x - best.x) * -Math.sin(best.facing) + (b.y - best.y) * Math.cos(best.facing) > 0 ? 1 : -1,
     });
+    if (isSave) {
+      // A diving keeper has to get back up before playing the ball.
+      best.down = c.saveRecoverTicks;
+      best.kickCd = Math.max(best.kickCd, c.saveRecoverTicks + 6);
+    }
+    if (isSave && speed < 330) {
+      this._claim(best);
+      return;
+    }
+    const away = Math.atan2(b.y - best.y, b.x - best.x) + (this.rng.next() - 0.5) * 0.9;
+    this._looseBall(away, speed * (0.34 + 0.18 * this.rng.next()), 50 + 60 * this.rng.next());
+  }
+
+  _claim(p) {
+    const kick = this.kick;
+    if (kick && kick.team === p.team && kick.playerId !== p.id) {
+      if (kick.type === 'pass') {
+        this._event('pass_complete', { playerId: p.id, fromId: kick.playerId, teamId: p.teamId, style: kick.style, bounces: kick.bounces });
+        this.assist = { playerId: kick.playerId, tick: this.tick, bounces: kick.bounces, style: kick.style };
+      }
+    } else if (kick && kick.team !== p.team) {
+      if (kick.type === 'pass') this._event('intercept', { playerId: p.id, teamId: p.teamId, fromId: kick.playerId });
+      this.assist = null;
+    }
+    this.kick = null;
+    this._give(p);
   }
 
   _checkGoal() {
-    const H = this.config.arenaHeight;
-    const gy0 = H / 2 - this.config.goalHalf + this.config.ballRadius * 0.2;
-    const gy1 = H / 2 + this.config.goalHalf - this.config.ballRadius * 0.2;
-    if (this.ball.y < gy0 || this.ball.y > gy1) return false;
-    const scoringTeam = this.ball.x < 0 ? 1 : this.ball.x > this.config.arenaWidth ? 0 : null;
-    if (scoringTeam === null) return false;
-    this.score[scoringTeam] += 1;
-    const wallAssist = Boolean(this.ballBouncedSinceKick && this.lastKick && this.lastKick.team === scoringTeam);
-    this.events.push({
-      tick: this.tick,
-      t: round2(this.timeSec),
-      type: 'goal',
-      team: scoringTeam,
-      teamId: this.participants[scoringTeam].id,
+    const c = this.config;
+    const b = this.ball;
+    if (Math.abs(b.y - c.arenaHeight / 2) > c.goalHalf || b.z > c.goalHeight) return;
+    const team = b.x < 0 ? 1 : b.x > c.arenaWidth ? 0 : null;
+    if (team === null) return;
+    b.inNet = true;
+    this.score[team] += 1;
+    const kick = this.kick;
+    const scorer = kick && kick.team === team ? kick : null;
+    const assist = scorer && this.assist && this.assist.playerId !== scorer.playerId && this.tick - this.assist.tick < 300 ? this.assist : null;
+    this.lastGoal = this._event('goal', {
+      team,
+      teamId: this.participants[team].id,
+      playerId: scorer?.playerId ?? null,
+      assistId: assist?.playerId ?? null,
+      wallAssist: Boolean(assist?.bounces),
+      bank: Boolean(scorer?.bounces),
+      style: scorer?.style ?? null,
+      ownGoal: !scorer,
       score: [...this.score],
-      wallAssist,
+      y: round1(b.y),
+      z: round1(b.z),
     });
-    if (wallAssist) {
-      this.events.push({
-        tick: this.tick,
-        t: round2(this.timeSec),
-        type: 'wall_assist',
-        team: scoringTeam,
-        teamId: this.participants[scoringTeam].id,
-      });
-    }
-    this.resetKickoff(scoringTeam === 0 ? 1 : 0);
-    return true;
+    this.phase = PHASE.GOAL;
+    this.phaseTicks = c.goalPauseTicks;
   }
 
-  _buildFrameTelemetry() {
-    const owner = this.ball.ownerId ? this.playerById(this.ball.ownerId) : null;
-    let passLine = null;
-    if (owner) {
-      let mate = null;
-      let best = -Infinity;
-      for (const p of this.teamPlayers(owner.team)) {
-        if (p.id === owner.id) continue;
-        const progress = owner.team === 0 ? p.x : this.config.arenaWidth - p.x;
-        if (progress > best) {
-          best = progress;
-          mate = p;
-        }
-      }
-      if (mate) {
-        passLine = {
-          x1: round1(owner.x),
-          y1: round1(owner.y),
-          x2: round1(mate.x),
-          y2: round1(mate.y),
-        };
-      }
-    } else if (this.lastKick?.type === 'pass') {
-      passLine = {
-        x1: round1(this.lastKick.x),
-        y1: round1(this.lastKick.y),
-        x2: round1(this.ball.x),
-        y2: round1(this.ball.y),
-      };
-    }
-
-    let shotRay = null;
-    if (!this.ball.ownerId && hypot2(this.ball.vx, this.ball.vy) >= 80) {
-      shotRay = predictShotRay(this.ball, this.cage, this.config);
-    }
-
-    const intents = [[], []];
-    for (const p of this.players) {
-      intents[p.team].push(derivePlayerIntent(p, this.ball, this.config));
-    }
-    return { passLine, shotRay, intents };
+  _endMatch(type, extra = {}) {
+    this.phase = PHASE.FULL_TIME;
+    this.phaseTicks = this.config.fullTimeTicks;
+    this.winnerId = this.forfeitId
+      ? this.participants.find((p) => p.id !== this.forfeitId).id
+      : this.score[0] === this.score[1] ? null : this.participants[this.score[0] > this.score[1] ? 0 : 1].id;
+    this._event(type, { score: [...this.score], winnerId: this.winnerId, ...extra });
   }
 
-  _recordFrame() {
-    if (this.ball.ownerId) {
-      const owner = this.playerById(this.ball.ownerId);
-      if (owner) this.possessionTicks[owner.team] += 1;
-    }
-    this.frames.push({
-      tick: this.tick,
-      t: round2(this.timeSec),
-      score: [...this.score],
-      freeze: this.freezeTicks > 0 ? 1 : 0,
-      ball: {
-        x: round1(this.ball.x),
-        y: round1(this.ball.y),
-        vx: round1(this.ball.vx),
-        vy: round1(this.ball.vy),
-        o: this.ball.ownerId,
-      },
-      players: this.players.map((p) => ({
-        id: p.id,
-        team: p.team,
-        slot: p.slot,
-        x: round1(p.x),
-        y: round1(p.y),
-        a: round2(p.facing),
-        mx: round2(p.lastAction.mx),
-        my: round2(p.lastAction.my),
-        kick: p.lastAction.kick ? 1 : 0,
-        tackle: p.lastAction.tackle ? 1 : 0,
-        hasBall: this.ball.ownerId === p.id ? 1 : 0,
-      })),
-      telemetry: this._buildFrameTelemetry(),
-    });
+  forfeit(teamId, reason) {
+    if (this.phase === PHASE.FULL_TIME) return;
+    this.forfeitId = teamId;
+    this._endMatch('tko', { teamId, reason });
   }
 
-  _finishIfNeeded() {
-    if (this.score[0] >= this.config.scoreToWin || this.score[1] >= this.config.scoreToWin) {
-      this.finished = true;
-    } else if (this.overtime && this.score[0] !== this.score[1]) {
-      this.finished = true;
-      this.goldenGoal = true;
-      this.events.push({
-        tick: this.tick,
-        t: round2(this.timeSec),
-        type: 'golden_goal',
-        score: [...this.score],
-        teamId: this.score[0] > this.score[1] ? this.participants[0].id : this.participants[1].id,
-      });
-    } else if (!this.overtime && this.timeSec >= this.config.maxMatchSec) {
-      if (this.score[0] === this.score[1]) {
-        this.overtime = true;
-        this.events.push({
-          tick: this.tick,
-          t: round2(this.timeSec),
-          type: 'golden_goal_start',
-          score: [...this.score],
-        });
-      } else {
-        this.finished = true;
-        this.events.push({
-          tick: this.tick,
-          t: round2(this.timeSec),
-          type: 'time_limit',
-          score: [...this.score],
-        });
-      }
-    } else if (this.overtime && this.timeSec >= this.config.maxMatchSec + this.config.overtimeMaxSec) {
-      this.finished = true;
-      this.events.push({
-        tick: this.tick,
-        t: round2(this.timeSec),
-        type: 'time_limit',
-        score: [...this.score],
-        overtime: true,
-      });
-    }
-    if (this.finished) {
-      if (this.score[0] > this.score[1]) this.winnerId = this.participants[0].id;
-      else if (this.score[1] > this.score[0]) this.winnerId = this.participants[1].id;
-      else this.winnerId = null;
-    }
+  _checkClock() {
+    if (this.timeSec >= this.config.maxMatchSec) this._endMatch('time_cap');
   }
 
   step(decisionsByTeamId = {}) {
     if (this.finished) return;
-    const dt = this.config.dt;
-    this.tick++;
-    this.timeSec = this.tick * dt;
+    this.tick += 1;
 
-    for (let team = 0; team < 2; team++) {
-      const id = this.participants[team].id;
-      this._applyTeamDecision(team, decisionsByTeamId[id] || { players: [idlePlayerAction(), idlePlayerAction(), idlePlayerAction()] });
+    if (this.phase === PHASE.LIVE) {
+      this.clockTicks += 1;
+      for (let team = 0; team < 2; team++) this._applyDecision(team, decisionsByTeamId[this.participants[team].id]);
+      this._movePlayers();
+      this._tryKick();
+      this._challenges();
+      const owner = this.playerById(this.ball.ownerId);
+      if (owner) {
+        this._carryBall(owner);
+        this.possessionTicks[owner.team] += 1;
+      } else {
+        this._flyBall();
+        this._checkGoal();
+        if (this.phase === PHASE.LIVE) this._contactFreeBall();
+      }
+      if (this.phase === PHASE.LIVE) this._checkClock();
+    } else {
+      this._scriptDeadBall();
+      this.phaseTicks -= 1;
+      if (this.phase !== PHASE.KICKOFF) {
+        this._movePlayers();
+        if (this.ball.ownerId) this._carryBall(this.playerById(this.ball.ownerId));
+        else {
+          this.kick = null;
+          this._flyBall();
+          if (this.ball.inNet) {
+            this.ball.vx *= 0.9;
+            this.ball.vy *= 0.9;
+          }
+        }
+      }
+      if (this.phaseTicks <= 0) {
+        if (this.phase === PHASE.FULL_TIME) this.finished = true;
+        else if (this.phase === PHASE.KICKOFF) this.phase = PHASE.LIVE;
+        else if (Math.max(...this.score) >= this.config.scoreToWin) this._endMatch('full_time');
+        else this._kickoff(this.lastGoal.team === 0 ? 1 : 0);
+      }
     }
+    this._record();
+  }
 
-    if (this.freezeTicks > 0) {
-      this.freezeTicks--;
-      this._recordFrame();
-      this._finishIfNeeded();
-      return;
+  _intentCode(text) {
+    let code = this.intentIndex.get(text);
+    if (code === undefined) {
+      if (this.intentTable.length >= 96) return 0;
+      code = this.intentTable.length;
+      this.intentTable.push(text);
+      this.intentIndex.set(text, code);
     }
+    return code;
+  }
 
-    this._movePlayers(dt);
-    this._tryKickAndTackle();
-    this._tryClaimAndDribble();
-    this._stepFreeBall(dt);
-    this._checkGoal();
-    this._recordFrame();
-    this._finishIfNeeded();
+  _record() {
+    const b = this.ball;
+    const owner = this.playerById(b.ownerId);
+    const row = [
+      this.clockTicks, this.phase,
+      Math.round(b.x * 10), Math.round(b.y * 10), Math.round(b.z * 10),
+      owner ? owner.index : -1,
+    ];
+    for (const p of this.players) {
+      const flags = (p.sprinting ? FLAG.SPRINT : 0) | (p.slide > 0 ? FLAG.SLIDE : 0) | (p.down > 0 ? FLAG.DOWN : 0) | (p.stumble > 0 ? FLAG.STUMBLE : 0);
+      row.push(Math.round(p.x * 10), Math.round(p.y * 10), Math.round(p.facing * 100), Math.round(p.stamina * 100), flags, this._intentCode(p.action.intent));
+    }
+    this.trace.push(row.join());
+    if ((this.tick - 1) % this.config.recordStep === 0 || this.finished) {
+      this.rows.push(row);
+      this.rowTicks.push(this.tick);
+    }
   }
 
   computeMatchStats() {
-    const stats = this.participants.map((p) => ({
-      id: p.id,
-      displayName: p.displayName || p.id,
-      goals: 0,
-      shots: 0,
-      passes: 0,
-      steals: 0,
-      wallAssists: 0,
-      possessionTicks: this.possessionTicks[p.seat] || 0,
-    }));
-    for (const ev of this.events) {
-      const idx = this.participants.findIndex((p) => p.id === ev.teamId);
-      if (idx < 0) continue;
-      if (ev.type === 'goal') stats[idx].goals += 1;
-      else if (ev.type === 'shot') stats[idx].shots += 1;
-      else if (ev.type === 'pass') stats[idx].passes += 1;
-      else if (ev.type === 'tackle') stats[idx].steals += 1;
-      else if (ev.type === 'wall_assist') stats[idx].wallAssists += 1;
-    }
-    return stats;
+    const count = (type, id, test = () => true) => this.events.filter((e) => e.type === type && e.teamId === id && test(e)).length;
+    const owned = this.possessionTicks[0] + this.possessionTicks[1] || 1;
+    return this.participants.map((p) => {
+      const opp = this.participants[1 - p.seat].id;
+      const passes = count('pass', p.id);
+      return {
+        id: p.id,
+        displayName: p.displayName || p.id,
+        goals: this.score[p.seat],
+        shots: count('shot', p.id),
+        shotsOnTarget: count('goal', p.id, (e) => !e.ownGoal) + count('save', opp),
+        passes,
+        passesCompleted: count('pass_complete', p.id),
+        lobPasses: count('pass', p.id, (e) => e.style !== 'ground'),
+        wallPasses: count('pass_complete', p.id, (e) => e.bounces > 0),
+        bankGoals: count('goal', p.id, (e) => e.bank),
+        steals: count('steal', p.id),
+        slides: count('slide', p.id),
+        slideTackles: count('slide_tackle', p.id),
+        interceptions: count('intercept', p.id),
+        saves: count('save', p.id),
+        possessionPct: Math.round((this.possessionTicks[p.seat] / owned) * 100),
+        distanceM: Math.round(this.distance.slice(p.seat * 3, p.seat * 3 + 3).reduce((a, b) => a + b, 0) / 24),
+      };
+    });
   }
 
-  exportReplay({ cpuStatsById = {} } = {}) {
-    const winnerId = this.winnerId;
+  exportReplay({ cpuStatsById = {}, trajectorySha256 = null } = {}) {
+    const c = this.config;
     const matchStats = this.computeMatchStats();
     return {
       schema: 'botstudio.arena-replay/1',
       game: 'street-football-3v3',
-      rulesVersion: 'street-football-3v3/1',
+      rulesVersion: RULES_VERSION,
       meta: {
         matchId: this.matchId,
         tournamentId: this.tournamentId,
         seed: this.seed,
-        tickRate: this.config.tickRate,
-        durationSec: round2(this.timeSec),
-        arena: {
-          width: this.config.arenaWidth,
-          height: this.config.arenaHeight,
-          bevel: this.config.bevel,
-          goalHalf: this.config.goalHalf,
-          goalDepth: this.config.goalDepth,
-        },
+        tickRate: c.tickRate,
+        durationSec: round2(this.tick * c.dt),
+        clockSec: round2(this.timeSec),
+        scoreToWin: c.scoreToWin,
+        arena: { width: c.arenaWidth, height: c.arenaHeight, bevel: c.bevel, goalHalf: c.goalHalf, goalHeight: c.goalHeight, goalDepth: c.goalDepth },
         score: [...this.score],
-        overtime: this.overtime,
-        goldenGoal: this.goldenGoal,
+        trajectorySha256,
       },
       participants: this.participants.map((p) => ({
         seat: p.seat,
@@ -1075,31 +1086,27 @@ export class FootballMatchEngine {
         botId: p.botId || `bot_${p.id}`,
         modelId: p.modelId || p.id,
         displayName: p.displayName || p.id,
+        nameZh: p.nameZh || null,
         fullName: p.fullName || p.displayName || p.id,
         lab: p.lab || 'Baseline',
         isBaseline: p.isBaseline !== false,
         colorHex: p.colorHex || (p.seat === 0 ? '#FEDD06' : '#0076BD'),
         logoKey: p.logoKey || 'generic',
         evalMode: p.evalMode || 'baseline',
+        style: p.style || null,
         codeSha256: p.codeSha256 || '',
-        telemetryNative: false,
       })),
-      cage: {
-        walls: this.cage.walls.map((w) => ({ id: w.id, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, kind: w.kind })),
-        posts: this.cage.posts.map((p) => ({ id: p.id, x: p.x, y: p.y })),
-      },
-      frames: this.frames,
+      track: encodeTrack({ rows: this.rows, ticks: this.rowTicks, step: c.recordStep, intents: this.intentTable }),
       events: this.events,
       highlights: buildReplayHighlights(this.events),
       summary: {
-        winnerId,
+        winnerId: this.winnerId,
+        forfeitId: this.forfeitId,
         score: [...this.score],
-        overtime: this.overtime,
-        goldenGoal: this.goldenGoal,
         matchStats,
         placements: this.participants.map((p) => ({
           id: p.id,
-          rank: winnerId === p.id ? 1 : winnerId === null ? 1 : 2,
+          rank: this.winnerId === null || this.winnerId === p.id ? 1 : 2,
           score: this.score[p.seat],
           cpuStrikes: cpuStatsById[p.id]?.cpuStrikes || 0,
         })),

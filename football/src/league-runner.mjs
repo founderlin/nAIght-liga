@@ -1,389 +1,230 @@
 #!/usr/bin/env node
-// Baseline league + Bo5 + KOTH runner for 3v3 cage street football.
-// Produces OpenSkill standings and featured spectator replays. No live model calls.
+// Plays the whole baseline season and publishes it to docs/data. Every fixture is a match of five
+// games, each game to ten goals, sides swapping every game, all five played:
+//   league  every pairing once, rated game by game with OpenSkill
+//   final   the top two of the table
+//   koth    king of the hill, lowest rank defends first
+// Every game is published with its seed, trajectory hash and replay.
 
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rating, rate, ordinal } from 'openskill';
+import { ordinal, rate, rating } from 'openskill';
 
-import { buildEdl } from '../../broadcast/src/director.mjs';
-import {
-  SLICE_MATCH_ID,
-  SLICE_SEED,
-  buildCatalogHighlights,
-  loadBaselineParticipants,
-  runSandboxMatch,
-} from './match-runner.mjs';
+import { exportPublicAudit } from './export-public-audit.mjs';
+import { generateCodeCards } from './extract-code-cards.mjs';
+import { loadBaselineParticipants, runSandboxMatch, sha256 } from './match-runner.mjs';
+import { ARENA_CONFIG, RULES_VERSION } from './physics.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(__dirname, '..');
-const REPO = path.resolve(ROOT, '..');
-const BOTS_DIR = path.join(ROOT, 'bots');
-const REPLAYS_DIR = path.join(ROOT, 'replays');
-const DOCS_DIR = path.join(REPO, 'docs', 'data', 'football');
-const CATALOG_PATH = path.join(REPO, 'docs', 'data', 'catalog.json');
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const OUT = path.join(REPO, 'docs/data/football');
+const CATALOG_PATH = path.join(REPO, 'docs/data/catalog.json');
+const GAME = 'street-football-3v3';
+const ENGINE_LABEL = `60Hz 确定性引擎 · ${RULES_VERSION}`;
+const GAMES_PER_MATCH = 5;
+const PARALLEL = 5;
+const short = (team) => team.id.replace('baseline-', '');
+const round3 = (v) => Math.round(v * 1000) / 1000;
 
-function sha256(buf) {
-  return crypto.createHash('sha256').update(buf).digest('hex');
+const HIGHLIGHT_LABEL = {
+  goal: '进球', bank_goal: '折射进球', save: '扑救', post: '击中门框', slide_tackle: '铲球断下',
+};
+
+/** How much a game is worth watching: close, with lead changes, saves and curling goals. */
+function drama({ summary, events }) {
+  const [a, b] = summary.score;
+  const goals = events.filter((e) => e.type === 'goal');
+  const n = (type) => Math.min(8, events.filter((e) => e.type === type).length);
+  let lead = 0;
+  let swings = 0;
+  for (const g of goals) {
+    const now = Math.sign(g.score[0] - g.score[1]);
+    if (now && now !== lead) swings += 1;
+    if (now) lead = now;
+  }
+  return 40 - Math.abs(a - b) * 5 + swings * 6 + n('save') + n('post') + n('slide_tackle') + goals.filter((g) => g.style === 'curve').length * 2;
 }
 
-function writeJson(filePath, obj) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const text = `${JSON.stringify(obj)}\n`;
-  fs.writeFileSync(filePath, text);
-  return { bytes: Buffer.byteLength(text), sha256: sha256(text) };
+async function play({ matchId, seed, home, away, tournamentId }) {
+  const { replay, initErrors, cpuStatsById } = await runSandboxMatch({ matchId, seed, participants: [home, away], tournamentId });
+  const strikes = Object.values(cpuStatsById).reduce((n, s) => n + s.cpuStrikes + s.runtimeErrors, 0);
+  if (Object.keys(initErrors).length || strikes) throw new Error(`${matchId}: baseline faulted ${JSON.stringify({ initErrors, cpuStatsById })}`);
+  return { matchId, seed, home, away, replay, drama: drama(replay) };
 }
 
-function dramaScore(replay) {
-  const goals = (replay.events || []).filter((e) => e.type === 'goal').length;
-  const banks = (replay.events || []).filter((e) => e.type === 'wall_assist').length;
-  const tackles = (replay.events || []).filter((e) => e.type === 'tackle').length;
-  const golden = replay.summary?.goldenGoal ? 18 : 0;
-  return goals * 8 + banks * 10 + Math.min(12, tackles) + golden;
+async function playAll(fixtures) {
+  const results = new Array(fixtures.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: PARALLEL }, async () => {
+    while (next < fixtures.length) {
+      const i = next++;
+      results[i] = await play(fixtures[i]);
+      if ((i + 1) % 20 === 0) console.log(`[season] game ${i + 1}/${fixtures.length}`);
+    }
+  }));
+  return results;
 }
 
-async function playMatch({ matchId, seed, home, away, tournamentId }) {
-  const { replay, initErrors } = await runSandboxMatch({
-    seed,
-    participants: [home, away],
-    matchId,
-    tournamentId,
+function gamesOf({ id, stage, seed, home, away }) {
+  return Array.from({ length: GAMES_PER_MATCH }, (_, i) => {
+    const [h, a] = i % 2 ? [away, home] : [home, away];
+    return { matchId: `${id}_g${i + 1}`, seed: seed + i, home: h, away: a, tournamentId: `football_baseline_${stage}` };
   });
-  if (Object.keys(initErrors).length) {
-    throw new Error(`Init failed for ${matchId}: ${JSON.stringify(initErrors)}`);
-  }
-  const edl = buildEdl(replay, { fullRealtime: true, fps: 60 });
-  const replayName = `${matchId}.replay.json`;
-  const edlName = `${matchId}.edl.json`;
-  const localReplay = writeJson(path.join(REPLAYS_DIR, replayName), replay);
-  const localEdl = writeJson(path.join(REPLAYS_DIR, edlName), edl);
-  writeJson(path.join(DOCS_DIR, replayName), replay);
-  writeJson(path.join(DOCS_DIR, edlName), edl);
-  const receipt = {
-    matchId,
-    seed,
-    replaySha256: localReplay.sha256,
-    replayBytes: localReplay.bytes,
-    edlSha256: localEdl.sha256,
-    edlBytes: localEdl.bytes,
-    durationSec: replay.meta.durationSec,
-    tickCount: replay.frames.length,
-    score: replay.summary.score,
-    winnerId: replay.summary.winnerId,
-    goldenGoal: Boolean(replay.summary.goldenGoal),
-    drama: dramaScore(replay),
-  };
-  writeJson(path.join(REPLAYS_DIR, `${matchId}.sha256.json`), receipt);
-  writeJson(path.join(DOCS_DIR, `${matchId}.sha256.json`), receipt);
-  return { replay, edl, receipt };
 }
 
-function catalogMatch({ id, title, subtitle, receipt, edl, replay, featured = false }) {
-  return {
-    id,
-    game: 'street-football-3v3',
-    renderer: 'street-football-3v3',
-    defaultSkin: 'board',
-    defaultView: 'play',
-    supportsSkin: true,
-    title,
-    subtitle,
-    seed: receipt.seed,
-    durationSec: receipt.durationSec,
-    tickCount: receipt.tickCount,
-    isFeatured: featured,
-    isCotEnriched: false,
-    engineLabel: '60fps 确定性物理引擎 · street-football/1',
-    replayUrl: `./data/football/${id}.replay.json`,
-    edlUrl: `./data/football/${id}.edl.json`,
-    replaySha256: receipt.replaySha256,
-    replayBytes: receipt.replayBytes,
-    edlBytes: receipt.edlBytes,
-    totalFrames: edl.totalFrames,
-    fps: 60,
-    highlights: buildCatalogHighlights(replay),
-  };
+/** Round-robin order: every round uses each team once. */
+function leagueFixtures(teams) {
+  const n = teams.length;
+  const ring = [...teams];
+  const fixtures = [];
+  for (let r = 0; r < n - 1; r++) {
+    for (let k = 0; k < n / 2; k++) {
+      const pair = [ring[k], ring[n - 1 - k]];
+      if ((r + k) % 2) pair.reverse();
+      const [home, away] = pair;
+      fixtures.push({ id: `football_league_${short(home)}_${short(away)}`, stage: 'league', round: r + 1, seed: 2026122300 + fixtures.length * 10 + 1, home, away });
+    }
+    ring.splice(1, 0, ring.pop());
+  }
+  return fixtures;
 }
 
-function publishBots(participants) {
-  fs.mkdirSync(path.join(DOCS_DIR, 'bots'), { recursive: true });
-  for (const team of participants) {
-    fs.copyFileSync(path.join(BOTS_DIR, team.file), path.join(DOCS_DIR, 'bots', team.file));
+/** Totals are always given as [home, away] of the fixture, whichever side each team played on. */
+function settle(fixture, games) {
+  const wins = [0, 0];
+  const goals = [0, 0];
+  for (const g of games) {
+    const { winnerId, score } = g.replay.summary;
+    const flip = g.home.id !== fixture.home.id;
+    goals[0] += score[flip ? 1 : 0];
+    goals[1] += score[flip ? 0 : 1];
+    if (winnerId) wins[winnerId === fixture.home.id ? 0 : 1] += 1;
   }
-  const manifest = {
-    schema: 'botstudio.arena-bots/1',
-    game: 'street-football-3v3',
-    count: participants.length,
-    bots: participants.map((p) => ({
-      id: p.id,
-      lab: 'Baseline',
-      isBaseline: true,
-      displayName: p.displayName,
-      fullName: p.fullName,
-      colorHex: p.colorHex,
-      logoKey: p.logoKey,
-      file: `bots/${p.file}`,
-      evalMode: 'baseline',
-      style: p.style,
-      codeSha256: p.codeSha256,
-    })),
-  };
-  writeJson(path.join(DOCS_DIR, 'bots', 'manifest.json'), manifest);
-  writeJson(path.join(REPLAYS_DIR, 'manifest.json'), manifest);
+  const lead = wins[0] - wins[1] || goals[0] - goals[1];
+  return { ...fixture, games, wins, goals, winner: lead > 0 ? fixture.home : lead < 0 ? fixture.away : null };
 }
 
-export async function runLeague() {
-  const teams = loadBaselineParticipants();
-  if (teams.length < 4 || teams.length > 6) {
-    throw new Error(`Expected 4-6 baseline teams, got ${teams.length}`);
-  }
-  fs.mkdirSync(REPLAYS_DIR, { recursive: true });
-  fs.mkdirSync(DOCS_DIR, { recursive: true });
-  publishBots(teams);
-
+function rank(teams, series) {
   const ratings = new Map(teams.map((t) => [t.id, rating()]));
-  const table = new Map(
-    teams.map((t) => [
-      t.id,
-      { id: t.id, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0, matches: 0 },
-    ]),
-  );
-
-  const leagueMatches = [];
-  let seedCursor = 2026122301;
-  for (let i = 0; i < teams.length; i++) {
-    for (let j = i + 1; j < teams.length; j++) {
-      const home = teams[i];
-      const away = teams[j];
-      const matchId =
-        home.id === 'baseline-press' && away.id === 'baseline-counter'
-          ? SLICE_MATCH_ID
-          : `football_league_${home.id}_vs_${away.id}`;
-      const seed = matchId === SLICE_MATCH_ID ? SLICE_SEED : seedCursor++;
-      const played = await playMatch({
-        matchId,
-        seed,
-        home,
-        away,
-        tournamentId: 'football_baseline_league',
-      });
-      leagueMatches.push({ home, away, ...played });
-
-      const score = played.replay.summary.score;
-      const homeRow = table.get(home.id);
-      const awayRow = table.get(away.id);
-      homeRow.matches += 1;
-      awayRow.matches += 1;
-      homeRow.goalsFor += score[0];
-      homeRow.goalsAgainst += score[1];
-      awayRow.goalsFor += score[1];
-      awayRow.goalsAgainst += score[0];
-      let rank = [1, 1];
-      if (played.replay.summary.winnerId === home.id) {
-        homeRow.wins += 1;
-        awayRow.losses += 1;
-        rank = [1, 2];
-      } else if (played.replay.summary.winnerId === away.id) {
-        awayRow.wins += 1;
-        homeRow.losses += 1;
-        rank = [2, 1];
-      } else {
-        homeRow.draws += 1;
-        awayRow.draws += 1;
+  const rows = new Map(teams.map((t) => [t.id, { wins: 0, losses: 0, matches: 0, gamesWon: 0, gamesLost: 0, goalsFor: 0, goalsAgainst: 0, form: [], stats: {} }]));
+  for (const s of series) {
+    [s.home, s.away].forEach((team, side) => {
+      const row = rows.get(team.id);
+      row.matches += 1;
+      row[s.winner === team ? 'wins' : 'losses'] += 1;
+      row.gamesWon += s.wins[side];
+      row.gamesLost += s.wins[1 - side];
+      row.goalsFor += s.goals[side];
+      row.goalsAgainst += s.goals[1 - side];
+      row.form.push(s.winner === team ? 'W' : 'L');
+    });
+    for (const g of s.games) {
+      const { winnerId, matchStats } = g.replay.summary;
+      for (const m of matchStats) {
+        const { stats } = rows.get(m.id);
+        for (const [k, v] of Object.entries(m)) if (typeof v === 'number') stats[k] = (stats[k] || 0) + v;
       }
-      const [nextHome, nextAway] = rate([[ratings.get(home.id)], [ratings.get(away.id)]], { rank });
-      ratings.set(home.id, nextHome[0]);
-      ratings.set(away.id, nextAway[0]);
-      console.log(`[league] ${matchId} ${score[0]}:${score[1]} winner=${played.replay.summary.winnerId || 'draw'}`);
+      const places = winnerId === g.home.id ? [1, 2] : winnerId === g.away.id ? [2, 1] : [1, 1];
+      const [[h], [a]] = rate([[ratings.get(g.home.id)], [ratings.get(g.away.id)]], { rank: places });
+      ratings.set(g.home.id, h);
+      ratings.set(g.away.id, a);
     }
   }
-
-  const standings = teams
+  return teams
     .map((t) => {
+      const { stats, ...row } = rows.get(t.id);
       const r = ratings.get(t.id);
-      const row = table.get(t.id);
-      const ord = ordinal(r);
+      const games = row.matches * GAMES_PER_MATCH;
       return {
-        id: t.id,
-        lab: 'Baseline',
-        isBaseline: true,
-        displayName: t.displayName,
-        fullName: t.fullName,
-        colorHex: t.colorHex,
-        evalMode: 'baseline',
-        mu: Math.round(r.mu * 1000) / 1000,
-        sigma: Math.round(r.sigma * 1000) / 1000,
-        ordinal: Math.round(ord * 1000) / 1000,
-        elo: Math.round(1500 + ord * 25),
-        wins: row.wins,
-        draws: row.draws,
-        losses: row.losses,
-        matches: row.matches,
-        goalsFor: row.goalsFor,
-        goalsAgainst: row.goalsAgainst,
-        winRatePct: row.matches ? Math.round((row.wins / row.matches) * 100) : 0,
+        id: t.id, lab: 'Baseline', isBaseline: true, displayName: t.displayName, shortName: t.shortName, nameZh: t.nameZh,
+        tagline: t.tagline, colorHex: t.colorHex, evalMode: 'baseline', style: t.style,
+        mu: round3(r.mu), sigma: round3(r.sigma), ordinal: round3(ordinal(r)), elo: Math.round(1500 + ordinal(r) * 25),
+        ...row, winRatePct: Math.round((row.gamesWon / games) * 100),
+        perGame: Object.fromEntries(Object.entries(stats).map(([k, v]) => [k, Math.round((v / games) * 10) / 10])),
       };
     })
-    .sort((a, b) => b.ordinal - a.ordinal || b.goalsFor - a.goalsFor)
-    .map((row, idx) => ({ ...row, rank: idx + 1 }));
+    .sort((a, b) => b.wins - a.wins || b.gamesWon - a.gamesWon || b.goalsFor - b.goalsAgainst - (a.goalsFor - a.goalsAgainst))
+    .map((row, i) => ({ rank: i + 1, ...row }));
+}
 
-  const featuredLeague = [...leagueMatches].sort((a, b) => b.receipt.drama - a.receipt.drama)[0];
+function publishGame(m, seriesId, stage, game) {
+  const text = `${JSON.stringify(m.replay)}\n`;
+  fs.writeFileSync(path.join(OUT, `${m.matchId}.replay.json`), text);
+  const { summary, meta, highlights } = m.replay;
+  return {
+    id: m.matchId, game: GAME, renderer: GAME, stage, seriesId, gameNo: game,
+    title: `第 ${game} 局 · ${m.home.nameZh} ${summary.score.join(':')} ${m.away.nameZh}`,
+    homeId: m.home.id, awayId: m.away.id, score: summary.score, winnerId: summary.winnerId,
+    seed: m.seed, durationSec: meta.durationSec, fps: 60, engineLabel: ENGINE_LABEL,
+    replayUrl: `./data/football/${m.matchId}.replay.json`, replaySha256: sha256(text), replayBytes: Buffer.byteLength(text),
+    trajectorySha256: meta.trajectorySha256,
+    highlights: highlights.map((h) => ({ kind: h.kind, tick: h.peakTick, actorId: h.actorId, label: HIGHLIGHT_LABEL[h.kind] })),
+  };
+}
 
-  const top = standings.slice(0, 2).map((row) => teams.find((t) => t.id === row.id));
-  const bo5 = [];
-  let homeWins = 0;
-  let awayWins = 0;
-  for (let round = 1; round <= 5 && homeWins < 3 && awayWins < 3; round++) {
-    const played = await playMatch({
-      matchId: `football_bo5_r${round}`,
-      seed: 2026122400 + round,
-      home: top[0],
-      away: top[1],
-      tournamentId: 'football_baseline_bo5',
-    });
-    if (played.replay.summary.winnerId === top[0].id) homeWins += 1;
-    else if (played.replay.summary.winnerId === top[1].id) awayWins += 1;
-    bo5.push(played);
-    console.log(`[bo5] r${round} ${played.replay.summary.score.join(':')} series ${homeWins}-${awayWins}`);
-  }
+export async function runSeason() {
+  const teams = loadBaselineParticipants();
+  const byId = (id) => teams.find((t) => t.id === id);
 
-  const kothOrder = [...standings].reverse();
-  let king = teams.find((t) => t.id === kothOrder[0].id);
+  const fixtures = leagueFixtures(teams);
+  const flat = await playAll(fixtures.flatMap(gamesOf));
+  const league = fixtures.map((f, i) => settle(f, flat.slice(i * GAMES_PER_MATCH, (i + 1) * GAMES_PER_MATCH)));
+  const standings = rank(teams, league);
+
+  const [first, second] = standings.slice(0, 2).map((s) => byId(s.id));
+  const finalFixture = { id: 'football_final', stage: 'final', seed: 2026122501, home: first, away: second };
+  const final = settle(finalFixture, await playAll(gamesOf(finalFixture)));
+
+  const queue = [...standings].reverse().map((s) => byId(s.id));
+  let king = queue.shift();
+  let streak = 0;
   const koth = [];
-  for (let i = 1; i < kothOrder.length; i++) {
-    const challenger = teams.find((t) => t.id === kothOrder[i].id);
-    const played = await playMatch({
-      matchId: `football_koth_b${i}`,
-      seed: 2026122500 + i,
-      home: king,
-      away: challenger,
-      tournamentId: 'football_baseline_koth',
-    });
-    const winnerId = played.replay.summary.winnerId;
-    if (winnerId === challenger.id) king = challenger;
-    koth.push({ kingId: played.replay.participants[0].id, challengerId: challenger.id, winnerId, ...played });
-    console.log(`[koth] b${i} ${played.replay.summary.score.join(':')} king=${king.id}`);
+  for (const [i, challenger] of queue.entries()) {
+    const fixture = { id: `football_koth_b${i + 1}`, stage: 'koth', seed: 2026122601 + i * 10, home: king, away: challenger };
+    const s = settle(fixture, await playAll(gamesOf(fixture)));
+    // The king keeps the hill unless beaten.
+    const dethroned = s.winner === challenger;
+    koth.push({ ...s, bout: i + 1, kingId: king.id, challengerId: challenger.id, streakBefore: streak, dethroned });
+    streak = dethroned ? 1 : streak + 1;
+    if (dethroned) king = challenger;
   }
+
+  // Nothing published is touched until every match has been played.
+  fs.rmSync(OUT, { recursive: true, force: true });
+  fs.mkdirSync(path.join(OUT, 'bots'), { recursive: true });
+  generateCodeCards();
+
+  const matches = [];
+  const series = [final, ...koth, ...league].map(({ games, home, away, winner, seed, ...s }) => {
+    const published = games.map((g, i) => publishGame(g, s.id, s.stage, i + 1));
+    matches.push(...published);
+    return { ...s, homeId: home.id, awayId: away.id, winnerId: winner?.id ?? null, drama: games.reduce((n, g) => n + g.drama, 0), gameIds: published.map((g) => g.id) };
+  });
+  const decider = final.games.reduce((a, b) => (b.drama > a.drama ? b : a));
+  const row = ({ id, seriesId, stage, gameNo, seed, homeId, awayId, score, winnerId, trajectorySha256, replaySha256 }) =>
+    ({ matchId: id, seriesId, stage, gameNo, seed, homeId, awayId, score, winnerId, trajectorySha256, replaySha256 });
 
   const leaderboard = {
-    schema: 'botstudio.arena-leaderboard/1',
-    game: 'street-football-3v3',
-    tournamentId: 'football_baseline_league',
-    ratingSystem: 'openskill-plackett-luce',
-    baselineOnly: true,
-    magpieReachable: false,
-    liveModelRun: false,
-    generatedAt: new Date().toISOString(),
-    standings,
-    matches: leagueMatches.map((m) => ({
-      matchId: m.receipt.matchId,
-      seed: m.receipt.seed,
-      homeId: m.home.id,
-      awayId: m.away.id,
-      score: m.receipt.score,
-      winnerId: m.receipt.winnerId,
-      replaySha256: m.receipt.replaySha256,
-      drama: m.receipt.drama,
-    })),
-    bo5: {
-      homeId: top[0].id,
-      awayId: top[1].id,
-      series: [homeWins, awayWins],
-      winnerId: homeWins > awayWins ? top[0].id : awayWins > homeWins ? top[1].id : null,
-      rounds: bo5.map((r) => r.receipt),
-    },
-    koth: {
-      championId: king.id,
-      bouts: koth.map((b) => ({
-        matchId: b.receipt.matchId,
-        kingId: b.kingId,
-        challengerId: b.challengerId,
-        winnerId: b.winnerId,
-        score: b.receipt.score,
-        replaySha256: b.receipt.replaySha256,
-      })),
-    },
+    schema: 'botstudio.arena-leaderboard/1', game: GAME, rulesVersion: RULES_VERSION, tournamentId: 'football_baseline_league',
+    ratingSystem: 'openskill-plackett-luce', baselineOnly: true, liveModelRun: false, generatedAt: new Date().toISOString(),
+    format: { scoreToWin: ARENA_CONFIG.scoreToWin, gamesPerMatch: GAMES_PER_MATCH, league: 'single-round-robin', sides: 'swap every game' },
+    standings, series, kothChampionId: king.id, matches: matches.map(row),
   };
-  writeJson(path.join(REPLAYS_DIR, 'leaderboard.json'), leaderboard);
-  writeJson(path.join(DOCS_DIR, 'leaderboard.json'), leaderboard);
+  fs.writeFileSync(path.join(OUT, 'leaderboard.json'), `${JSON.stringify(leaderboard)}\n`);
 
   const catalog = JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8'));
-  catalog.audit = {
-    ...(catalog.audit || {}),
-    footballPromptUrl: './data/audit/football_prompt.json',
-    footballBotsAuditUrl: './data/audit/football_bots_audit.json',
-    footballMatchesAuditUrl: './data/audit/football_matches_audit.json',
-  };
-  const matches = [];
-  matches.push(
-    catalogMatch({
-      id: featuredLeague.receipt.matchId,
-      title: `主推局 · ${featuredLeague.home.displayName} vs ${featuredLeague.away.displayName} · ${featuredLeague.receipt.score.join(':')}`,
-      subtitle: `Baseline 联赛 · ${featuredLeague.receipt.durationSec}s · Seed ${featuredLeague.receipt.seed}`,
-      receipt: featuredLeague.receipt,
-      edl: featuredLeague.edl,
-      replay: featuredLeague.replay,
-      featured: true,
-    }),
-  );
-  for (const m of leagueMatches) {
-    if (m.receipt.matchId === featuredLeague.receipt.matchId) continue;
-    matches.push(
-      catalogMatch({
-        id: m.receipt.matchId,
-        title: `联赛 · ${m.home.displayName} vs ${m.away.displayName} · ${m.receipt.score.join(':')}`,
-        subtitle: `Baseline 循环赛 · Seed ${m.receipt.seed}`,
-        receipt: m.receipt,
-        edl: m.edl,
-        replay: m.replay,
-      }),
-    );
-  }
-  for (const r of bo5) {
-    matches.push(
-      catalogMatch({
-        id: r.receipt.matchId,
-        title: `Bo5 · ${top[0].displayName} vs ${top[1].displayName} · ${r.receipt.score.join(':')}`,
-        subtitle: `Baseline 五局三胜 · Seed ${r.receipt.seed}`,
-        receipt: r.receipt,
-        edl: r.edl,
-        replay: r.replay,
-      }),
-    );
-  }
-  for (const b of koth) {
-    matches.push(
-      catalogMatch({
-        id: b.receipt.matchId,
-        title: `KOTH · ${b.receipt.matchId} · ${b.receipt.score.join(':')}`,
-        subtitle: `Baseline 擂台 · Seed ${b.receipt.seed}`,
-        receipt: b.receipt,
-        edl: b.edl,
-        replay: b.replay,
-      }),
-    );
-  }
-
-  catalog.games['street-football-3v3'] = {
-    id: 'street-football-3v3',
-    name: 'AI 3v3 笼式街球',
-    shortName: '笼式街球',
-    engineLabel: '60fps 确定性物理引擎 · street-football/1',
-    leaderboardUrl: './data/football/leaderboard.json',
-    manifestUrl: './data/football/bots/manifest.json',
-    codeCardsUrl: './data/football/bots/code_cards.json',
-    featuredMatchId: featuredLeague.receipt.matchId,
-    matches,
+  catalog.games[GAME] = {
+    id: GAME, name: 'AI 3v3 笼式街球', shortName: '笼式街球', engineLabel: ENGINE_LABEL,
+    leaderboardUrl: './data/football/leaderboard.json', manifestUrl: './data/football/bots/manifest.json', codeCardsUrl: './data/football/bots/code_cards.json',
+    featuredMatchId: decider.matchId, series, matches: matches.map((m) => ({ ...m, isFeatured: m.id === decider.matchId })),
   };
   fs.writeFileSync(CATALOG_PATH, `${JSON.stringify(catalog)}\n`);
+  exportPublicAudit();
   return leaderboard;
 }
 
-const isDirectRun =
-  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isDirectRun) {
-  const leaderboard = await runLeague();
-  console.log(JSON.stringify({ champion: leaderboard.standings[0]?.id, matches: leaderboard.matches.length }, null, 2));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const lb = await runSeason();
+  for (const s of lb.standings) console.log(`${s.rank}. ${s.id.padEnd(18)} match ${s.wins}-${s.losses}  games ${s.gamesWon}-${s.gamesLost}  goals ${s.goalsFor}:${s.goalsAgainst}  elo ${s.elo}`);
+  for (const s of lb.series.filter((x) => x.stage !== 'league')) console.log(`${s.id} ${s.homeId} ${s.wins.join('-')} ${s.awayId}`);
 }

@@ -13,9 +13,10 @@
 ## 在线交互式观战与全量审计台 · Live Interactive Spectator & Audit Console
 
 - **在线实机观战台（GitHub Pages，实时可用）**：**[https://harzva.github.io/botstudio-game-arena/](https://harzva.github.io/botstudio-game-arena/)**
+  - 默认打开 **3v3 笼式街球**：真 3D 转播画面，三种机位，每个进球自动慢动作回放；
   - 实时重播全部 **10 模型坦克大乱斗 / 1v1 Bo5 / 1 打 10 无双 / 9 场车轮擂台赛** 与 **21 局斗地主复式赛**；
   - 支持极简黑白视图与经典《坦克大战》红砖皮肤实时切换、单步暂停、AI 几何折射与通透世界视角、DouZero 胜率曲线与真实思维链逐手核验；
-  - 内置「算力与供应商账单」与「公开调用与推理日志」核验页，所有回放均附带确定性 `SHA-256` 校验码。
+  - 内置「算力账单」与「调用日志」核验页，所有回放均附带确定性 `SHA-256` 校验码。
 - **关于 `harzva.online`**：`harzva.online` 主域目前由独立服务器 Nginx 托管个人主页（`/portfolio/`），本仓库 `docs/` 目录提供 100% 离线自包含静态产物，当前已在 **[https://harzva.github.io/botstudio-game-arena/](https://harzva.github.io/botstudio-game-arena/)** 公开上线，后续亦可直接反向代理或挂载至 `harzva.online/arena/`（或子域名 `arena.harzva.online`）。
 
 ---
@@ -69,6 +70,27 @@
 
 ---
 
+### 赛道 C：3v3 笼式街球（内置陪练队 · 确定性引擎）
+
+**这条赛道目前没有大模型参赛。** 六支球队都是仓库自带的固定程序（`isBaseline: true`），用来验证引擎、赛制和转播画面，战绩不代表任何模型的能力。
+
+- **赛制**：一方先进 10 球结束一局；每场对决打满 5 局，每局换边，胜局多者赢。没有限时和加时，只有 900 秒的防卡死上限。
+- **赛季**：15 场单循环联赛、5 场擂台赛、1 场决赛，共 21 场对决、105 局，全部公开回放。
+- **动作**：走、跑、冲刺（消耗体能）、铲球（铲空要起身）、抢断、射门、扑救，以及地面、弧线、高球三种踢法。画面中的动作由引擎事件驱动。
+
+| 排名 | 球队 | 打法 | 胜 - 负 | 小局 |
+| :---: | :--- | :--- | :---: | :---: |
+| 1 | 高压队（[`baseline-press`](./football/bots/baseline-press.mjs)） | 两人围抢，敢下脚铲，抢下来就射 | 4 - 1 | 20 - 5 |
+| 2 | 直接队（[`baseline-direct`](./football/bots/baseline-direct.mjs)） | 长传找前锋，远射加冲抢二点 | 4 - 1 | 19 - 6 |
+| 3 | 轮转队（[`baseline-rotate`](./football/bots/baseline-rotate.mjs)） | 位置流动，谁合适谁上抢 | 3 - 2 | 11 - 14 |
+| 4 | 控球队（[`baseline-possess`](./football/bots/baseline-possess.mjs)） | 三角站位，快速出球，只打好机会 | 2 - 3 | 11 - 14 |
+| 5 | 反击队（[`baseline-counter`](./football/bots/baseline-counter.mjs)） | 退守三十米，断球后长传打身后 | 2 - 3 | 11 - 14 |
+| 6 | 撞墙队（[`baseline-bank`](./football/bots/baseline-bank.mjs)） | 利用笼壁折射传球和射门 | 0 - 5 | 3 - 22 |
+
+决赛：高压队 3 : 2 直接队。擂台赛最后的擂主也是高压队。
+
+---
+
 ## 公开审计文件直链 · Open-Audit Artifacts
 
 | 审计文件 | 内容说明 |
@@ -77,6 +99,8 @@
 | [`audit/tank/prompt.json`](./audit/tank/prompt.json) | 坦克赛道 10 家模型统一使用的完整 System + Arena Prompt 与 `SHA-256` |
 | [`audit/tank/bots_audit.json`](./audit/tank/bots_audit.json) | 10 份真实 `bot.js` 完整源码、生成延迟、代码哈希与战术标签 |
 | [`audit/tank/matches_audit.json`](./audit/tank/matches_audit.json) | FFA / Bo5 / 1v10 / KOTH 全部种子筛选日志与确定性回放校验码 |
+| [`audit/football/prompt.json`](./audit/football/prompt.json) | 街球赛道预备给模型的提示词与 `SHA-256`（尚未用于实测） |
+| [`audit/football/matches_audit.json`](./audit/football/matches_audit.json) | 街球 105 局的种子、比分与校验码 |
 | [`audit/doudizhu/all_calls.jsonl`](./audit/doudizhu/all_calls.jsonl) | **全部 520 次真实斗地主 LLM API 调用、原生思维链（CoT）与 DouZero 逐手评估日志** |
 | [`audit/doudizhu/manifest.json`](./audit/doudizhu/manifest.json) | 21 局复式赛总清单与零泄漏隐私扫描凭证 |
 
@@ -93,11 +117,18 @@ botstudio-game-arena/
 ├── doudizhu/              # Track B: 复式斗地主引擎封装、DouZero 胜率裁判、隐私脱敏审计器与单测
 │   ├── src/               # runner.mjs, runner-cot.mjs, douzero-oracle.py, audit-logger.mjs
 │   └── test/              # 牌型、脱敏与复式赛校验测试
-├── broadcast/             # 6 套统一 Canvas 2D 渲染器 + 55 张扑克 SVG + 品牌 SVG + 导演 EDL 引擎
-│   ├── player/            # tank-canvas, duel-1v1-canvas, boss-1v10-canvas, gauntlet-koth-canvas, ddz-canvas
-│   └── src/director.mjs   # 自动高光切镜、慢放与解说时间轴编排器
+├── football/              # Track C: 3v3 街球引擎、隔离沙盒、6 支陪练队、联赛与复算脚本
+│   ├── src/               # physics.mjs, match-runner, league-runner, verify-published
+│   ├── bots/              # 6 份 baseline-*.mjs + manifest.json
+│   └── test/              # 规则、确定性、发布数据与画面剪辑测试
+├── broadcast/             # 坦克与斗地主 Canvas 2D 渲染器 + 街球 3D 渲染器 + 55 张扑克 SVG + 品牌 SVG + 导演 EDL 引擎
+│   ├── player/            # tank-canvas, duel-1v1-canvas, boss-1v10-canvas, gauntlet-koth-canvas, ddz-canvas, football-*
+│   └── src/               # director.mjs（剪辑时间轴）, sync-player.mjs（同步到 docs/player）
 ├── audit/                 # 零密钥、零本机路径的公开审计数据集 (Token 账单 / Prompt / 520 条 CoT)
-└── docs/                  # GitHub Pages 纯静态交互观战与核验台（离线自包含）
+└── docs/                  # GitHub Pages 纯静态观战台（离线自包含、无需构建）
+    ├── app.mjs, app/      # 入口与模块：stage（播放控制）, games/（每个赛道一个文件）, views/（账单与日志）
+    ├── player/            # broadcast/player 的发布副本，不要直接改
+    └── data/              # 公开回放、榜单与审计数据
 ```
 
 ---
@@ -135,7 +166,20 @@ export MAGPIE_BASE_URL=http://127.0.0.1:3425/v1
 npm test
 ```
 
-### 3. 本地启动交互式观战与审计台
+### 3. 复现街球赛道
+
+```bash
+cd football && npm install && cd ..
+node --test football/test/football.test.mjs                        # 单元测试
+node football/src/verify-published.mjs football_final              # 重跑决赛 5 局并比对校验码
+node football/src/verify-published.mjs                             # 重跑全部 105 局
+node football/src/match-runner.mjs baseline-press baseline-bank 42 # 自己指定两队和种子打一局
+node football/src/league-runner.mjs                                # 重打整个赛季，会覆盖 docs/data/football
+```
+
+改动 `broadcast/player/` 后，用 `node broadcast/src/sync-player.mjs` 同步到 `docs/player/`。
+
+### 4. 本地启动观战台
 
 ```bash
 python3 -m http.server 4173 --directory docs --bind 127.0.0.1
@@ -146,10 +190,11 @@ python3 -m http.server 4173 --directory docs --bind 127.0.0.1
 
 ## English Summary
 
-**Bot Studio AI Game Arena (Ep.01)** is a reproducible, real-engine multi-model game benchmark across two contrasting domains:
+**Bot Studio AI Game Arena (Ep.01)** is a reproducible, real-engine multi-model game benchmark across two model-vs-model domains, plus a baseline-only football track:
 
 1. **Tank Battle Royale (Code-as-Policy, 10 frontier LLMs)**: All 10 models receive the exact same prompt ([`audit/tank/prompt.json`](./audit/tank/prompt.json)) and generate standalone JavaScript bots ([`tank/bots/*.mjs`](./tank/bots/)) evaluated inside a deterministic 60fps ricochet physics engine across 10-player FFA, 1v1 Bo5 (`GPT-6.3 Astra 3:2 Claude Opus 5.5`), 1v10 Boss Gauntlet (`10/10` wipeout by `GPT-6.3 Astra`), and a 9-bout King-of-the-Hill ladder (`GPT-6.3` 8-win streak ended by `Claude Opus 5.5` on Bout 9).
 2. **Dou Di Zhu Duplicate Deals (Sequential Reasoning, 8 LLMs)**: 21 real matches, **520 LLM API calls**, and **590,009 tokens** evaluated turn-by-turn with **DouZero WP/ADP** plus an exact endgame Negamax oracle. Every sanitized prompt, response, and native Chain-of-Thought trace is published in [`audit/doudizhu/all_calls.jsonl`](./audit/doudizhu/all_calls.jsonl) — including Turn-2 Mirror Deal #29 where `Qwen 4 35B-A3B` hallucinated that it kept its bomb while splitting `KKKK` (`-88.3%` win-probability blunder), whereas `Gemini 4 Hydrogen` (`+48`) and `GPT-6.3 Astra` (`+24`) preserved the bomb.
+3. **3v3 Cage Street Football (bundled baselines only, no LLM entries yet)**: a deterministic 60Hz engine with a 3D broadcast view. A game is first to ten goals, a tie is five games, and all 105 season games can be re-run from their seeds with `node football/src/verify-published.mjs`.
 
 Explore all replays, source code, token ledgers, and CoT logs live in your browser at **[https://harzva.github.io/botstudio-game-arena/](https://harzva.github.io/botstudio-game-arena/)**.
 

@@ -2,17 +2,17 @@
   "schema": "botstudio.arena-bots-audit/1",
   "site": "harzva.online",
   "game": "street-football-3v3",
-  "promptHash": "dde7cbdbb61b1475ac196ac62bb66abcb8f598e17043845f393d3f727fd3a69b",
-  "count": 6,
   "baselineOnly": true,
   "liveModelRun": false,
+  "promptHash": "5bad8cd7b26cff1d5922718e48cde06fdbcbc6ea1b289e23092dc3cee68de034",
+  "count": 6,
   "bots": [
     {
       "id": "baseline-press",
       "lab": "Baseline",
       "isBaseline": true,
       "displayName": "Baseline Press",
-      "codeSha256": "fa15ad522e0fc3977e3aaaeacea66602516fa52d6a2aba8c6f24d94bef38cd92",
+      "codeSha256": "8e6c110046c568dbcd057311c6f66f6a48281448b33a6e89d46f12f0163930d0",
       "evalMode": "baseline"
     },
     {
@@ -20,7 +20,7 @@
       "lab": "Baseline",
       "isBaseline": true,
       "displayName": "Baseline Counter",
-      "codeSha256": "5593042a67fa305c64d0283404b87bd0dbb8e7ff10cb1dc2f0fbed5d6fa564ed",
+      "codeSha256": "120b01a3fc2550a9ba3963d61ddf270e160984422698762aeec4a54c6b319b4b",
       "evalMode": "baseline"
     },
     {
@@ -28,7 +28,7 @@
       "lab": "Baseline",
       "isBaseline": true,
       "displayName": "Baseline Bank",
-      "codeSha256": "cfab1b980d54860399c7caf9e4fbdeb8b52891cfabc015ce7156c4aee0c72c25",
+      "codeSha256": "16ff451cc1e70827116572464a60d58938bdb80ce0cce810d99ddb95fe06a343",
       "evalMode": "baseline"
     },
     {
@@ -36,7 +36,7 @@
       "lab": "Baseline",
       "isBaseline": true,
       "displayName": "Baseline Possess",
-      "codeSha256": "a8868d166ec7b3eeef80d84531ba4726511cb0597b2c2d60b13e2d37a89650fd",
+      "codeSha256": "a662e79d649242870825c6655130daf4d749a163623036ff68d9216ecdd52ec3",
       "evalMode": "baseline"
     },
     {
@@ -44,7 +44,7 @@
       "lab": "Baseline",
       "isBaseline": true,
       "displayName": "Baseline Rotate",
-      "codeSha256": "39087a58aa3741bc55ffc2ecc279cf4ec635b9a83cdd5705f9375baf6205ca12",
+      "codeSha256": "d664fdfd8739e01d242d2eb9b03e159ac26b1be9d6170b6438f8aa08c346958a",
       "evalMode": "baseline"
     },
     {
@@ -52,9 +52,9 @@
       "lab": "Baseline",
       "isBaseline": true,
       "displayName": "Baseline Direct",
-      "codeSha256": "751c25965b6091c8326707c3745b1819e654c1a82f87f01aee0d9f804a74ed6b",
+      "codeSha256": "12e25e48cb729c27d537637184aa062aab59dbd0b6e0de1e42d4be0442b5d3ec",
       "evalMode": "baseline"
     }
   ],
-  "exportedAt": "2026-12-22T14:41:28.567Z"
+  "exportedAt": "2026-12-23T07:46:19.135Z"
 }

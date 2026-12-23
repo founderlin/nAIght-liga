@@ -5,6 +5,8 @@ import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { idleTeamDecision } from './physics.mjs';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKER_SCRIPT = path.join(__dirname, 'sandbox-worker.mjs');
 
@@ -21,11 +23,6 @@ const FORBIDDEN_PATTERNS = [
   { name: 'WebAssembly', regex: /\bWebAssembly\b/ },
   { name: 'Proxy', regex: /\bnew\s+Proxy\b/ },
 ];
-
-function idleDecision() {
-  const idle = { mx: 0, my: 0, kick: false, kickDx: 0, kickDy: 0, kickPower: 0.7, tackle: false };
-  return { players: [{ ...idle }, { ...idle }, { ...idle }] };
-}
 
 export function staticCheckBotCode(sourceCode) {
   const stripped = String(sourceCode || '')
@@ -193,7 +190,7 @@ export class BotSandbox {
   async decide(worldState) {
     if (this.tko || this.closed) {
       return {
-        decision: idleDecision(),
+        decision: idleTeamDecision(),
         tko: this.tko,
         tkoReason: this.tkoReason,
         strike: false,
@@ -210,7 +207,7 @@ export class BotSandbox {
         this.tkoReason = 'RESPAWN_FAILED';
         this.lastError = err instanceof Error ? err.message : String(err);
         return {
-          decision: idleDecision(),
+          decision: idleTeamDecision(),
           tko: true,
           tkoReason: this.tkoReason,
           strike: true,
@@ -256,7 +253,7 @@ export class BotSandbox {
             await this._terminateWorker();
           }
           return {
-            decision: idleDecision(),
+            decision: idleTeamDecision(),
             tko: this.tko,
             tkoReason: this.tkoReason,
             strike: true,
@@ -265,7 +262,7 @@ export class BotSandbox {
           };
         }
         return {
-          decision: idleDecision(),
+          decision: idleTeamDecision(),
           tko: false,
           strike: false,
           error: this.lastError,
@@ -294,7 +291,7 @@ export class BotSandbox {
         this.tkoReason = isOom ? 'OOM' : 'CPU_TIMEOUT';
       }
       return {
-        decision: idleDecision(),
+        decision: idleTeamDecision(),
         tko: this.tko,
         tkoReason: this.tkoReason,
         strike: true,
@@ -373,7 +370,7 @@ export class BotSandboxPool {
       entries.map(async ([id, state]) => {
         const sb = this.sandboxes.get(id);
         if (!sb) {
-          return [id, { decision: idleDecision(), tko: false, strike: false, elapsedMs: 0 }];
+          return [id, { decision: idleTeamDecision(), tko: false, strike: false, elapsedMs: 0 }];
         }
         const res = await sb.decide(state);
         return [id, res];

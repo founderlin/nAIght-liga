@@ -16,6 +16,7 @@ __pycache__/
 *.key
 doudizhu/logs/
 broadcast/renders/
+football/replays/
 
 # Large Media / Model Weights
 *.mp4

@@ -1,64 +1,36 @@
 #!/usr/bin/env node
-// Extract football code cards from bots/manifest.json and source files.
+// Refresh code hashes in bots/manifest.json and publish the team sources to docs/data/football/bots.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(__dirname, '..');
-const REPO = path.resolve(ROOT, '..');
-const BOTS_DIR = path.join(ROOT, 'bots');
+import { BOTS_DIR, loadBaselineParticipants } from './match-runner.mjs';
 
-const TACTIC_DETECTORS = [
-  { tag: '高位压迫', test: (src) => /\bpress|hunter|chase\b/i.test(src) },
-  { tag: '防守反击', test: (src) => /\bsweeper|ownGoalX|counter\b/i.test(src) },
-  { tag: '撞墙折射', test: (src) => /\bwallY|bank|wide\b/i.test(src) },
-  { tag: '控球传导', test: (src) => /\bpossess|short pass|kickPower: 0\.5/i.test(src) },
-  { tag: '轮转换位', test: (src) => /\brotate|tick % 90/i.test(src) },
-  { tag: '直接打门', test: (src) => /\blong shots|kickPower = Math\.abs/i.test(src) },
-];
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const OUT = path.join(REPO, 'docs/data/football/bots');
 
 export function generateCodeCards() {
-  const manifest = JSON.parse(fs.readFileSync(path.join(BOTS_DIR, 'manifest.json'), 'utf8'));
-  const cards = manifest.bots.map((bot) => {
-    const file = String(bot.file || '').replace(/^bots\//, '');
-    const sourceCode = fs.readFileSync(path.join(BOTS_DIR, file), 'utf8');
-    const codeSha256 = crypto.createHash('sha256').update(sourceCode).digest('hex');
-    if (bot.codeSha256 && bot.codeSha256 !== codeSha256) {
-      throw new Error(`SHA-256 mismatch for ${bot.id}`);
-    }
-    const tacticTags = TACTIC_DETECTORS.filter((d) => d.test(sourceCode)).map((d) => d.tag);
-    if (!tacticTags.length) tacticTags.push('实时攻防');
-    return {
-      id: bot.id,
-      displayName: bot.displayName,
-      fullName: bot.fullName,
-      lab: bot.lab,
-      isBaseline: bot.isBaseline !== false,
-      colorHex: bot.colorHex,
-      codeSha256,
-      tacticTags,
-      sourceCode,
-    };
-  });
+  const teams = loadBaselineParticipants();
+  const manifestPath = path.join(BOTS_DIR, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  manifest.bots = manifest.bots.map((bot) => ({ ...bot, codeSha256: teams.find((t) => t.id === bot.id).codeSha256 }));
+
   const payload = {
-    schema: 'botstudio.arena-code-cards/1',
-    game: 'street-football-3v3',
-    count: cards.length,
-    cards,
+    schema: 'botstudio.arena-code-cards/1', game: 'street-football-3v3', count: teams.length,
+    cards: teams.map((t) => ({
+      id: t.id, displayName: t.displayName, nameZh: t.nameZh, fullName: t.fullName, lab: t.lab, isBaseline: t.isBaseline,
+      colorHex: t.colorHex, tagline: t.tagline, codeSha256: t.codeSha256, sourceCode: t.sourceCode,
+    })),
   };
-  const text = `${JSON.stringify(payload)}\n`;
-  fs.writeFileSync(path.join(BOTS_DIR, 'code_cards.json'), text);
-  fs.mkdirSync(path.join(REPO, 'docs', 'data', 'football', 'bots'), { recursive: true });
-  fs.writeFileSync(path.join(REPO, 'docs', 'data', 'football', 'bots', 'code_cards.json'), text);
+  fs.mkdirSync(OUT, { recursive: true });
+  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  fs.writeFileSync(path.join(OUT, 'manifest.json'), `${JSON.stringify(manifest)}\n`);
+  fs.writeFileSync(path.join(OUT, 'code_cards.json'), `${JSON.stringify(payload)}\n`);
+  for (const t of teams) fs.copyFileSync(path.join(BOTS_DIR, t.file), path.join(OUT, t.file));
   return payload;
 }
 
-const isDirectRun =
-  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isDirectRun) {
-  const cards = generateCodeCards();
-  console.log(JSON.stringify({ count: cards.count }, null, 2));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  console.log(JSON.stringify({ count: generateCodeCards().count }));
 }
