@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>nAIght-liga · 3v3 AI Football</title>
+<style>
+:root{--ink:#f6f6f4;--low:#a6aab3;--dim:#777f91;--thin:#2a2d36;--card:#15171e;--sun:#ffe34f;--blue:#5caaff;--amber:#ff9557;--display:'Avenir Next Condensed','Arial Narrow',Impact,sans-serif;--number:'SFMono-Regular',Menlo,Consolas,monospace;--body:'Helvetica Neue',Arial,sans-serif}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{background:#0b0d11;color:var(--ink);font:14px/1.42 var(--body);-webkit-font-smoothing:antialiased}
+body{margin:0;min-width:980px;background:radial-gradient(ellipse 62% 64% at 25% 0,#141c2d61,transparent),#0b0d11;min-height:100vh}
+button,select{font:inherit;color:inherit;cursor:pointer}button{background:none;border:0;padding:0}button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--sun);outline-offset:4px}
+button:hover{color:white}svg{display:inline-block;vertical-align:middle;flex-shrink:0}figure,h1,h2,h3,p{margin:0}
+.shell{max-width:1792px;margin:auto;padding:0 clamp(22px,3.55vw,74px)}
+nav,.hstack,.heading,.actions,.ctl,.bottom,.state,#views,.scoreboard,.smallhead,.foot,.side-title,.modelrow,.topline,.parts,.slim{display:flex;align-items:center}
+nav{height:76px;justify-content:space-between;border-bottom:1px solid var(--thin)}
+.brand{gap:12px}.logo{width:46px;height:38px;fill:var(--sun)}
+.brand b{font:900 italic 27px/.94 var(--display);letter-spacing:-1px}
+.micro,.eyebrow,.teamcap,.stamp{font:600 11px/1.4 var(--number);letter-spacing:.1em;text-transform:uppercase}
+.stamp{font-size:10px;letter-spacing:.11em;color:#9fa5b0;padding-left:17px;border-left:1px solid #3b404c;margin-left:6px}
+.toplinks{gap:25px}.toplinks button{color:#c6c9d0;font-size:13px;display:flex;align-items:center;gap:7px}.toplinks button:hover{color:white}
+.note{color:#c5c8cc;font:500 11px/1.25 var(--number);display:inline-flex;align-items:center;gap:8px}.note:before,.state:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--sun);box-shadow:0 0 8px #ffe34f55}
+main{padding-top:24px}.grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(342px,26.8vw,422px);gap:22px;align-items:stretch}
+.left{display:flex;flex-direction:column;min-width:0}
+.topline{justify-content:space-between;padding:1px 0 15px}.topline strong{font:italic 900 23px/1 var(--display);letter-spacing:.01em}
+.topline .micro{color:var(--low);font-size:10px}
+.control{border:1px solid var(--thin);border-radius:16px;padding:22px;background:linear-gradient(161deg,#191c25 0%,#12151b 56%);display:flex;flex-direction:column;min-width:0}
+.side-title{justify-content:space-between;margin-bottom:16px}
+.side-title h2{font-size:23px;font-weight:650;letter-spacing:-.04em;line-height:1.1}
+.num{font-family:var(--number);font-variant-numeric:tabular-nums}
+.side-title .micro{font-size:10px;color:var(--low)}
+#frame{overflow:hidden;position:relative;border-radius:14px;isolation:isolate;background:#101624;box-shadow:inset 0 0 0 1px #ffffff0b;aspect-ratio:2048/1120}
+#frame img,#liveCanvas,#board{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover}
+#frame img{object-position:center;animation:reveal .24s ease-out}
+#frame img[data-view=poster]{object-fit:cover}
+#frame img[data-view=lineup],#frame img[data-view=wide]{object-fit:contain;background:#101521}
+#frame img[data-view=left],#frame img[data-view=close]{object-fit:cover}
+@keyframes reveal{from{opacity:.4}to{opacity:1}}
+#posterTitle{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,#080c1570,transparent 31%,transparent 85%,#070a1099);text-align:center;display:flex;align-items:center;flex-direction:column;padding-top:4%;container-type:inline-size}
+#posterTitle span{font:600 clamp(10px,.77vw,13px)/1 var(--number);letter-spacing:.37em;color:#ffe984;text-transform:uppercase;margin:0 0 .75% .37em}
+#posterTitle h1{font:900 italic 8.9cqw/.95 var(--display);letter-spacing:-.04em;transform:skew(-3deg);text-shadow:0 1px 0 #aaaeb7,0 2px 0 #9296a1,0 4px 0 #4f5664,0 8px 22px #000a;color:#fffdf4}
+#posterTitle h1 i{color:var(--sun);text-shadow:0 1px 0 #c9a539,0 2px 0 #ba8f10,0 4px 0 #8d6618,0 8px 22px #000a;font-style:inherit}
+.ctl{gap:10px;padding:14px 0 12px;justify-content:space-between}
+#views{gap:4px;flex-wrap:wrap}
+#views button,.quiet,.alt,.pill{display:inline-flex;gap:7px;align-items:center;justify-content:center;font-size:13px;font-weight:500;padding:8px 13px;border-radius:7px;color:#aeb5c2;white-space:nowrap}
+#views button[aria-pressed=true],.quiet:hover,.alt:hover{background:#232631;color:#f9f9f9}
+#views button:hover{color:white}
+.quiet{padding:7px;border:1px solid var(--thin)}
+#detail{border-top:1px solid var(--thin);margin-top:2px;padding-top:14px}
+#key{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.legend{display:flex;align-items:center;gap:12px}
+.legend b{font-weight:600;letter-spacing:-.02em}
+.legend p{margin-top:1px;font-size:12px;color:var(--low)}
+.icon-kit{position:relative;width:46px;height:37px;flex-shrink:0}
+.icon-kit svg{position:absolute;top:3px;width:33px;height:33px;left:0;filter:drop-shadow(0 2px 3px #05060b66)}.icon-kit svg+svg{left:16px;top:9px;width:27px;height:27px}
+.segment{padding:4px;background:#0b0d12;border:1px solid #2c303b;border-radius:9px;display:flex;gap:2px}
+.segment button{display:flex;align-items:center;justify-content:center;gap:7px;flex:1;border-radius:6px;font-size:13px;font-weight:550;height:34px;color:#969caa}
+.segment button[aria-pressed=true]{color:#fff;background:#292e3a;box-shadow:0 1px 3px #0006}
+.segment svg{width:17px;height:17px}
+.explain{color:var(--low);font-size:12px;line-height:1.4;margin:9px 0 0}
+.team{border-top:1px solid var(--thin);margin-top:16px;padding-top:14px}
+.smallhead,.slim{justify-content:space-between;gap:8px}
+.smallhead{margin-bottom:8px}
+.teamcap{display:inline-flex;align-items:center;gap:7px;color:var(--club);letter-spacing:.105em}
+.teamcap:before{content:"";width:15px;height:9px;display:inline-block;transform:skew(-19deg);background:repeating-linear-gradient(90deg,var(--club) 0px,var(--club) 4px,transparent 4px,transparent 6px)}
+.smallhead .all,.minilink{font:500 11px/1.2 var(--body);color:var(--low);padding:3px 0}
+.smallhead .all:hover,.minilink:hover{color:var(--sun)}
+.modelrow{gap:9px;height:38px;font-size:13px;letter-spacing:-.01em}
+.modelrow .role{flex:1;white-space:nowrap}
+.jersey{display:inline-grid;place-items:center;min-width:21px;height:21px;border-radius:5px;font:600 11px var(--number);background:var(--kit);color:var(--text,#fff)}
+select{appearance:none;background:#20242d url("data:image/svg+xml,%3Csvg width='12' height='12' viewBox='0 0 16 16' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23B0B7C3' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 9px center;border-radius:6px;border:1px solid #323744;color:#e4e8f1;font:500 12px var(--body);padding:0 26px 0 10px;height:31px;max-width:100%;text-overflow:ellipsis}
+select:hover{border-color:#596174}
+.modelrow select{width:57%}
+.squadlock{font-size:12px;color:#a7afbf;line-height:1.5;margin-top:9px;display:flex;gap:7px;flex-wrap:wrap}
+.squadlock span{display:inline-flex;align-items:center;gap:4px}.squadlock .jersey{display:inline-grid;place-items:center;font-size:10px;min-width:17px;height:17px;border-radius:4px}
+.rules{display:grid;grid-template-columns:1fr 1fr;gap:12px;border-top:1px solid var(--thin);padding-top:14px;margin:16px 0 14px}
+.rules label{display:flex;flex-direction:column;font-size:11px;gap:6px;color:#a9b1c0}
+.rules select{width:100%}
+.actions{gap:9px;margin-top:auto}
+.mainbtn,.alt{display:flex;align-items:center;justify-content:center;gap:10px;border-radius:8px;min-height:43px;padding:10px 14px;font-size:14px;letter-spacing:-.01em;font-weight:650;white-space:nowrap}
+.mainbtn{background:var(--sun);color:#171606;flex:1;box-shadow:0 3px 0 #bba12f}
+.mainbtn:hover{background:#ffec81;color:#151202}.mainbtn:active{transform:translateY(2px);box-shadow:0 1px 0 #bba12f}
+.alt{border:1px solid #383e4a;color:#e6e9ef}
+.usage{font:500 11px var(--number);color:#acb4c2;display:flex;justify-content:space-between;margin:2px 0 14px;letter-spacing:-.025em}
+#remind{background:#ffd7370d;border:1px solid #ffdd652b;border-radius:7px;color:#f9e4ac;font-size:12px;line-height:1.4;padding:9px 11px;margin-bottom:13px}
+.foot{font-size:12px;gap:15px;color:#949aaa;justify-content:space-between;margin-top:25px;border-top:1px solid var(--thin);padding:15px 0 19px}
+.foot .micro{font-size:10px;letter-spacing:.05em;white-space:nowrap}
+.state{gap:7px;font:600 10px var(--number);color:#cbd2e2;text-transform:uppercase;letter-spacing:.06em}
+.state.run:before{background:#67e3a4;box-shadow:0 0 8px #5ceaaa66}
+.locked{display:flex;align-items:center;justify-content:space-between;color:#d8dfea;font-size:13px;gap:7px;margin-bottom:5px}
+.locked .hstack{gap:6px}.locked svg{color:var(--sun)}
+#liveRows .team{padding:15px 0 0}.rplayer{margin-top:12px;display:flex;align-items:center;gap:9px;font-size:13px}
+.rplayer .move{margin-left:auto;color:#ccd2dd;font-size:12px}.rplayer .who small{color:var(--low);display:block;font-size:11px}
+.rplayer .who b{font-weight:550}.rplayer.poss .move{color:#ffe876}
+#liveRows .minimodel{color:#c3cbd6;font-size:12px}
+#runpanel{display:flex;flex-direction:column;flex:1;min-height:0}
+#runpanel .explain{margin-bottom:16px}
+#runpanel .actions{padding-top:15px}
+#setup{display:flex;flex-direction:column;flex:1}
+.scoreboard{position:absolute;left:50%;top:15px;transform:translateX(-50%);gap:17px;background:#090d15e8;box-shadow:0 7px 21px #0004;padding:9px 17px;border-radius:9px;min-width:320px;justify-content:center;border:1px solid #ffffff20;z-index:4}
+.scoreboard .club{font:800 italic 21px/1 var(--display);letter-spacing:.035em}.scoreboard .micro{font-size:11px;letter-spacing:.025em;color:#cdd5e4}.scoreboard b{font:800 23px/1 var(--display)}
+#liveCanvas,#board{background:#121823}
+#paused{position:absolute;left:50%;bottom:6%;transform:translateX(-50%);border-radius:5px;background:#0b0e16e3;padding:9px 14px;z-index:4;font:600 12px var(--number)}
+#frame:fullscreen{width:100vw;height:100vh;aspect-ratio:unset;border-radius:0;background:#111520}
+#frame:fullscreen img{object-fit:contain}#frame:fullscreen #posterTitle{display:none}
+#frame:fullscreen #fullControls{display:flex;position:absolute;bottom:18px;left:50%;transform:translateX(-50%);align-items:center;background:#0b0e16ea;padding:6px 12px;gap:14px;border-radius:8px;z-index:6;font-size:12px}
+#fullControls{display:none}
+#events{gap:13px;display:flex;align-items:center;color:#b8c0cf;font-size:13px;min-height:40px}
+#events>.micro{color:var(--low);white-space:nowrap}
+#events #lastEvent{color:#f2f5fa}
+#events #skip{margin-left:auto;color:#d3d8e1;white-space:nowrap}
+#events #skip:hover{color:var(--sun)}
+#notices{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#222836;color:#f1f4f9;padding:11px 18px;border:1px solid #404757;box-shadow:0 10px 25px #0006;border-radius:7px;z-index:15}
+dialog{color:var(--ink);background:#191d26;max-width:492px;padding:26px;border:1px solid #333b4d;border-radius:15px;box-shadow:0 20px 100px #0009}
+dialog::backdrop{background:#04060bc5;backdrop-filter:blur(6px)}
+dialog h2{font-size:23px;letter-spacing:-.04em}dialog p{color:#c3cbda;margin-top:12px;font-size:14px;line-height:1.55}dialog b{color:#fff}dialog .mainbtn{margin-top:22px;width:100%}
+@media(max-width:1320px),(max-height:805px){.shell{padding:0 26px}nav{height:59px}main{padding-top:16px}.grid{gap:16px;grid-template-columns:minmax(0,1fr) 336px}.control{padding:17px 18px;border-radius:13px}.side-title{margin-bottom:12px}.side-title h2{font-size:21px}.team{margin-top:12px;padding-top:10px}.smallhead{margin-bottom:4px}.modelrow{height:34px}.modelrow select,select{height:28px}.rules{margin:12px 0 11px;padding-top:11px}.segment button{height:29px}.explain{margin-top:7px}.usage{margin-bottom:11px;font-size:10px}.foot{margin-top:15px;padding:12px 0}.mainbtn,.alt{min-height:38px;padding:8px 14px}.topline{padding-bottom:12px}.ctl{padding:10px 0}.topline strong{font-size:21px}.rplayer{margin-top:9px}#liveRows .team{padding-top:11px}.topline .micro{font-size:10px}#detail{padding-top:9px}.legend p{font-size:11px}.rplayer .who small{font-size:11px}}
+@media(max-height:740px){.topline{display:none}.foot{margin-top:10px;padding:8px 0}.control{padding:16px}.modelrow{height:33px}.ctl{padding:9px 0}.rules{margin:10px 0;padding-top:9px}.team{margin-top:10px;padding-top:9px}.mainbtn,.alt{min-height:37px}.grid{grid-template-columns:minmax(0,1fr) 332px}#remind{font-size:11px;margin-bottom:7px;padding:6px 9px}}
+@media(min-aspect-ratio:19/10){.shell{max-width:calc(202vh - 40px);min-width:1060px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" stroke-width="1.5"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></symbol>
+<symbol id="i-rematch" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></symbol>
+<symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.7"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></symbol>
+<symbol id="i-team" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1m0-16a3.5 3.5 0 0 1 0 7m2 3c2.8.9 4 2.9 4 6"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+<symbol id="i-full" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></symbol>
+</defs></svg>
+<div class="shell">
+<nav><div class="brand hstack">
+<svg class="logo" viewBox="0 0 50 38" aria-hidden="true"><path d="M0 34 10 4h9l9 16 5-16h10L33 34h-9l-9-16-5 16zM20 4h9l-3 9z"/></svg>
+<b>NIGHT LEAGUE</b><span class="stamp">3v3 AI Football</span></div>
+<div class="hstack toplinks"><button id="rulesBtn"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><use href="#i-info"/></svg>Match guide</button><span class="note">Offline preview</span></div></nav>
+<main><div class="grid">
+<section class="left">
+<div class="topline"><strong id="topname">THE LINEUP</strong><span class="micro" id="topsub">COURT 03 &nbsp; / &nbsp; NIGHT SESSION</span></div>
+<figure id="frame" aria-label="The night court">
+<img id="art" alt="Six original brick players under the floodlights. Azure wears blue with a lime goalkeeper. Amber wears orange with a violet goalkeeper." data-view="poster">
+<div hidden id="liveCanvas"></div><canvas id="board" hidden></canvas>
+<div id="posterTitle"><span>3v3 AI Football</span><h1>NIGHT <i>LEAGUE</i></h1></div>
+<div class="scoreboard" id="score" hidden><span class="club" style="color:var(--blue)">AZURE</span><b id="bl">0</b><span id="time" class="micro">00:00</span><b id="or">0</b><span class="club" style="color:var(--amber)">AMBER</span></div>
+<div id="paused" hidden></div>
+<div id="fullControls"><button id="fPlay">Pause</button><button id="fCamera">Change camera</button><button id="fExit">Exit fullscreen</button></div>
+</figure>
+<div class="ctl"><div id="views" role="group" aria-label="View"></div><button class="quiet" id="full" title="Fullscreen (F)" aria-label="Fullscreen"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><use href="#i-full"/></svg></button></div>
+<div id="detail"><div id="key"></div><div id="events" hidden><span class="micro">Match feed</span><span id="lastEvent">Ready for kickoff</span><button id="skip">Next goal →</button></div></div>
+</section>
+<aside class="control" aria-label="Match control">
+<div class="side-title"><h2 id="title">Match setup</h2><span id="phase" class="state">Pre-match</span></div>
+<div id="setup">
+<div id="remind" hidden></div>
+<div class="segment" role="group" aria-label="Model control"><button data-mode="player" aria-pressed="true"><svg fill="none" stroke="currentColor" stroke-width="1.8"><use href="#i-person"/></svg>Per player</button><button data-mode="team" aria-pressed="false"><svg fill="none" stroke="currentColor" stroke-width="1.8"><use href="#i-team"/></svg>Per team</button></div>
+<p id="explain" class="explain"></p>
+<div id="teams"></div>
+<div class="rules"><label>Win condition<select id="goals"><option value="5">First to 5 goals</option><option value="10">First to 10 goals</option></select></label><label>Inference<select id="pace"><option>Fast</option><option>Reasoning</option></select></label></div>
+<div class="usage"><span id="calls"></span><span>360-call cap</span></div>
+<div class="actions"><button id="cancel" hidden class="alt">Cancel</button><button id="start" class="mainbtn">Kick off</button></div>
+</div>
+<div id="runpanel" hidden>
+<div class="locked"><span class="hstack"><svg width="15" height="15" stroke="currentColor" stroke-width="1.8" fill="none"><use href="#i-lock"/></svg><span id="locktext"></span></span><span class="num" id="win"></span></div>
+<div class="explain" id="help"></div>
+<div id="liveRows"></div>
+<div class="actions"><button id="toggle" class="mainbtn">Pause</button><button id="again" class="alt">Rematch</button></div></div>
+</aside></div>
+<div class="foot"><p id="disclaimer">Design preview · Every lineup plays the same recorded match. No API calls or charges.</p><span class="micro" id="hints">F &nbsp; Fullscreen</span></div>
+</main>
+</div>
+<dialog id="guide"><h2>Match guide</h2><p><b>Per player</b> gives each of the six players an independent model. The same model can play multiple positions.</p><p><b>Per team</b> gives one model all three players on its side. Each response contains three coordinated moves.</p><p><b>Kick off</b> locks both lineups. Pause keeps them locked. Choose <b>Rematch</b> to change the next game. Cancel keeps the old score and leaves play paused.</p><p>This offline preview uses a recorded match between strategies generated by DeepSeek Flash and DeepSeek V4 Pro. Changing the lineup shows how the controls work. The recording stays the same.</p><p><b>Keys</b> &nbsp; Space plays or pauses. 1–3 change cameras. F toggles fullscreen.</p><button class="mainbtn" id="closeGuide">Got it</button></dialog>
+<div id="notices" role="status" hidden></div>
+<script type="application/json" id="pictures">PICTURES_PLACEHOLDER</script>
+<script type="application/json" id="sampleData">DATA_PLACEHOLDER</script>
+<script>
+/* SCRIPT_PLACEHOLDER */
+</script>
+</body>
+</html>

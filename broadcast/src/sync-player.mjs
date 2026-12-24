@@ -5,7 +5,7 @@
  *   node broadcast/src/sync-player.mjs --check   exit 1 if the copy is out of date
  */
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -13,13 +13,26 @@ const FROM = join(ROOT, 'broadcast/player');
 const TO = join(ROOT, 'docs/player');
 /** Only the export page needs index.html. */
 const SKIP = new Set(['index.html']);
+// Only registered football modules and provider logos enter the player mirror.
+export const FOOTBALL_PLAYER_FILES = [
+  'brick-player.mjs', 'street-court.mjs', 'shared-utils.mjs',
+  'football-3d.mjs', 'football-3v3-canvas.mjs', 'football-edl.mjs',
+  'football-replay.mjs', 'football-rig.mjs', 'football-timeline.mjs',
+  'vendor/three.module.min.js', 'vendor/three.LICENSE',
+];
+const isPublished = (f) => FOOTBALL_PLAYER_FILES.includes(f) || /^assets\/logos\/[^/]+\.svg$/.test(f);
 
 const list = (dir) => (existsSync(dir)
-  ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith('.')).map((e) => join(e.parentPath, e.name).slice(dir.length + 1)).filter((f) => !SKIP.has(f) && !f.startsWith('_'))
+  ? readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && !e.name.startsWith('.'))
+    .map((e) => join(e.parentPath, e.name).slice(dir.length + 1).split(sep).join('/'))
+    .filter((f) => !SKIP.has(f) && !f.startsWith('_'))
   : []);
 
 export function playerDrift() {
   const want = list(FROM);
+  const unknown = want.filter((f) => !isPublished(f));
+  if (unknown.length) throw new Error(`Unregistered player files: ${unknown.join(', ')}`);
   const have = new Set(list(TO));
   const stale = want.filter((f) => !have.delete(f) || !readFileSync(join(FROM, f)).equals(readFileSync(join(TO, f))));
   return { stale, extra: [...have] };

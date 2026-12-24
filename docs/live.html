@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" type="image/png" href="./assets/nAIght-liga-icon.png">
+<title>nAIght-liga</title>
+  <link rel="canonical" href="./">
+  <script>
+    const params = new URLSearchParams(location.search);
+    const replay = params.get('match') || params.get('replay');
+    const preview = params.get('preview');
+    const next = new URL('./', location.href);
+    if (params.has('game')) next.searchParams.set('game', params.get('game'));
+    if (replay) next.searchParams.set('replay', replay);
+    if (preview) next.searchParams.set('preview', preview);
+    location.replace(next.pathname + next.search);
+  </script>
+</head>
+<body>
+  <p><a href="./">Open nAIght-liga</a></p>
+</body>
+</html>

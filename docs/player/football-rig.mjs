@@ -317,7 +317,22 @@ export function poseFor(tl, s, idx, scratch) {
   const p = s.players[idx];
   const speed = mix(track.speed, s);
   const phase = mix(track.phase, s);
-  gait(pose, phase, speed, s.tick, idx);
+  const dribbling = Boolean(p.hasBall) && speed > 0.35;
+  gait(pose, phase, dribbling ? speed * 0.72 : speed, s.tick, idx);
+  if (dribbling) {
+    const touch = (tl.touches || []).find((t) => t.player === idx && Math.abs(s.tick - t.tick) <= 3);
+    if (touch) {
+      if (touch.foot === 'L') {
+        pose.hipL *= 0.28;
+        pose.kneeL = Math.max(pose.kneeL, 0.42);
+        pose.ankL = -0.08;
+      } else {
+        pose.hipR *= 0.28;
+        pose.kneeR = Math.max(pose.kneeR, 0.42);
+        pose.ankR = -0.08;
+      }
+    }
+  }
 
   // Lean into acceleration and corners.
   pose.lean += clamp(mix(track.accel, s) * 0.016, -0.22, 0.2);

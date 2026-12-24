@@ -187,7 +187,7 @@ export class BotSandbox {
     }
   }
 
-  async decide(worldState) {
+  async decide(worldState, { retried = false } = {}) {
     if (this.tko || this.closed) {
       return {
         decision: idleTeamDecision(),
@@ -218,11 +218,13 @@ export class BotSandbox {
 
     const reqId = this.nextReqId++;
     const stateJson = JSON.stringify(worldState);
+    // Live states always carry a boolean overtime flag; a state without one skips action validation.
+    const validateActions = typeof worldState?.isOvertime === 'boolean';
     const startWall = performance.now();
 
     const workerPromise = new Promise((resolve, reject) => {
       this.pending.set(reqId, { resolve, reject });
-      this.worker.postMessage({ type: 'decide', reqId, stateJson });
+      this.worker.postMessage({ type: 'decide', reqId, stateJson, validateActions });
     });
 
     let hardTimer;
@@ -244,8 +246,7 @@ export class BotSandbox {
       if (!res.ok) {
         this.runtimeErrors++;
         this.lastError = res.error || 'Runtime error';
-        const isTimeout = /timed out/i.test(this.lastError);
-        if (isTimeout) {
+        if (validateActions ? res.timedOut : /timed out/i.test(this.lastError)) {
           this.cpuStrikes++;
           if (this.cpuStrikes >= this.maxStrikes) {
             this.tko = true;
@@ -262,7 +263,8 @@ export class BotSandbox {
           };
         }
         return {
-          decision: idleTeamDecision(),
+          // Retain any usable slots after sanitization; thrown exceptions still idle.
+          decision: res.decision,
           tko: false,
           strike: false,
           error: this.lastError,
@@ -284,6 +286,11 @@ export class BotSandbox {
       this.lastError = errMsg;
 
       await this._terminateWorker();
+      // A wall-clock hard timeout under machine load is not a bot decision.
+      // Retry the same tick once before counting a strike, so published hashes stay stable.
+      if (errMsg === 'HARD_TIMEOUT' && !retried && !this.closed) {
+        return this.decide(worldState, { retried: true });
+      }
       this.cpuStrikes++;
       const isOom = /heap|memory|oom/i.test(errMsg);
       if (this.cpuStrikes >= this.maxStrikes || isOom) {

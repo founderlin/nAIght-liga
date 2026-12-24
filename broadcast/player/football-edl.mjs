@@ -12,6 +12,26 @@ const REPLAY_AFTER = 20;
 const CUT_AFTER_GOAL = 92;
 const HOLD_FRAMES = 150;
 
+function replaySource(replay) {
+  if (replay.meta?.source) return replay.meta.source;
+  const parts = replay.participants || [];
+  if (replay.meta?.tournamentId === 'football_llm_pk' || parts.some((p) => p.isBaseline === false)) return 'generated-strategy';
+  if (String(replay.meta?.matchId || '').startsWith('live_')) return 'live-model';
+  return '';
+}
+
+const SOURCE_SUBTITLES = {
+  'historical-demo': 'Historical demo recording',
+  evaluation: 'Evaluation match recording',
+  'generated-strategy': 'Generated-strategy recording',
+  'live-model': 'Live model match',
+  mock: 'Mock match recording',
+};
+
+function sourceSubtitle(source) {
+  return SOURCE_SUBTITLES[source] || 'Match recording';
+}
+
 const FILLER = {
   theme: 'dark', camera: { mode: 'full', zoom: 1, focusId: null }, banner: null, highlightRef: null, subAct: 0,
   audio: { bgmFilter: 'normal', duckDb: 0, mood: 'hype_esports' },
@@ -48,7 +68,7 @@ export function buildFootballEdl(source, { replays = true } = {}) {
   const [a, b] = replay.summary.score;
   push({
     act: 'winner', speed: 0, sourceStartTick: lastTick, sourceEndTick: lastTick, frames: HOLD_FRAMES,
-    banner: { badge: `${replay.participants[0].displayName} ${a} : ${b} ${replay.participants[1].displayName}`, caption: replay.summary.winnerId ? `${nameOf(replay.summary.winnerId)} 赢下本局` : '本局战平', verdict: replay.summary.winnerId ? 'VICTORY' : 'DRAW' },
+    banner: { badge: `${replay.participants[0].displayName} ${a} : ${b} ${replay.participants[1].displayName}`, caption: replay.summary.winnerId ? `${nameOf(replay.summary.winnerId)} wins` : 'Draw', verdict: replay.summary.winnerId ? 'VICTORY' : 'DRAW' },
   });
 
   return {
@@ -56,7 +76,7 @@ export function buildFootballEdl(source, { replays = true } = {}) {
     game: 'street-football-3v3', matchId: replay.meta.matchId, fps: FPS, totalFrames: frame, gameplayFrames: frame - HOLD_FRAMES,
     gameplayDurationSec: Math.round(((frame - HOLD_FRAMES) / FPS) * 1000) / 1000, durationSec: Math.round((frame / FPS) * 1000) / 1000,
     coverFrameIndex: Math.max(0, (segments.find((s) => s.act === 'goal_replay') || segments[0]).endFrame - 60),
-    title: `3v3 笼式街球 · ${a}:${b}`, subtitle: 'Baseline 陪练队对打', audioMode: 'mode_a_music_sfx',
+    title: `nAIght-liga · ${a}:${b}`, subtitle: sourceSubtitle(replaySource(replay)), audioMode: 'mode_a_music_sfx',
     segments, sfxCues: [], commentaryCues: [],
   };
 }

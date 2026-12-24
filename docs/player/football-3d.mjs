@@ -1,5 +1,5 @@
 /**
- * 3D broadcast stage for street football: night court, cage, crowd, six jointed players, ball flights.
+ * 3D broadcast stage for street football: empty night court, cage, six brick players, ball flights.
  *
  * World frame: x = (px - 480) / 24, z = (py - 280) / 24, y up, metres. The broadcast camera stands on
  * the +z touchline looking towards -z, so the left goal is on the left of the picture.
@@ -7,7 +7,9 @@
 import * as THREE from './vendor/three.module.min.js';
 import { FLAG, PHASE } from './football-replay.mjs';
 import { PX_PER_M, mix, sampleFootball } from './football-timeline.mjs';
-import { Footballer, poseFor } from './football-rig.mjs';
+import { poseFor } from './football-rig.mjs';
+import { Footballer, kit } from './brick-player.mjs';
+import { streetSet } from './street-court.mjs';
 
 const HALF_L = 20;
 const HALF_W = 280 / PX_PER_M;
@@ -99,7 +101,7 @@ function courtTexture(home, away, goalHalf) {
 
 function boardTexture(home, away) {
   const items = [
-    { text: 'BOT STUDIO ARENA', fg: '#F8FAFC', bg: '#0E1116' },
+    { text: 'nAIght-liga', fg: '#FFD900', bg: '#0814DB' },
     { text: home.displayName.toUpperCase(), fg: '#0E1116', bg: home.colorHex },
     { text: '3V3 STREET FOOTBALL', fg: '#F8FAFC', bg: '#1B2029' },
     { text: away.displayName.toUpperCase(), fg: '#F8FAFC', bg: away.colorHex },
@@ -217,13 +219,25 @@ export class FootballStage {
     this.camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.3, 220);
     this.timeline = null;
     this.scratch = {};
+    this.sceneBuilds = 0;
+    this.sceneKey = null;
   }
 
   get canvas() { return this.renderer.domElement; }
 
+  _sceneKey(tl) {
+    const replay = tl.replay;
+    const kits = (replay.participants || []).map((p) => p.colorHex || '').join(',');
+    const roles = Array.isArray(replay.roles) ? replay.roles.join(',') : '';
+    return `${replay.meta?.matchId || ''}|${kits}|${roles}`;
+  }
+
   _setMatch(tl) {
-    if (this.timeline === tl) return;
     this.timeline = tl;
+    const key = this._sceneKey(tl);
+    if (this.scene && this.sceneKey === key) return;
+    this.sceneKey = key;
+    this.sceneBuilds += 1;
     this.scene?.traverse((o) => {
       if (o.isInstancedMesh) o.dispose();
       if (o.isMesh || o.isSprite) for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); }
@@ -375,93 +389,31 @@ export class FootballStage {
     }
   }
 
-  _surroundings(home, away) {
-    const r = rng(2026);
-    // Terrace on the far side and behind both goals.
-    const seats = [];
-    for (let row = 0; row < 6; row++) {
-      for (let i = 0; i < 58; i++) seats.push([-24.5 + i * 0.86 + (r() - 0.5) * 0.3, 0.5 + row * 0.62, -HALF_W - 2.6 - row * 1.0, 0]);
-      for (let i = 0; i < 17; i++) for (const s of [-1, 1]) seats.push([s * (HALF_L + 4 + row * 1.0), 0.5 + row * 0.62, -8.5 + i * 0.98 + (r() - 0.5) * 0.3, s]);
-    }
-    const step = new THREE.MeshStandardMaterial({ color: '#232936', roughness: 0.9 });
-    for (let row = 0; row < 6; row++) {
-      const h = 0.5 + row * 0.62;
-      const far = new THREE.Mesh(new THREE.BoxGeometry(52, h, 1.0), step);
-      far.position.set(0, h / 2, -HALF_W - 2.6 - row);
-      this.scene.add(far);
-      for (const s of [-1, 1]) {
-        const end = new THREE.Mesh(new THREE.BoxGeometry(1.0, h, 19), step);
-        end.position.set(s * (HALF_L + 4 + row), h / 2, -0.6);
-        this.scene.add(end);
-      }
-    }
-    const people = seats.filter(() => r() < 0.8);
-    const clothes = ['#3B4252', '#5B6478', '#8792A6', '#22262F', '#B9C1CE', '#4A5A7A', home.colorHex, away.colorHex, home.colorHex, away.colorHex];
-    this.crowd = people.map(([x, y, z, s]) => ({ x, y, z, s, h: 0.9 + r() * 0.22, beat: r() * 6.28, fan: 0 }));
-    this.crowdBody = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.21, 0.5, 3, 8), new THREE.MeshLambertMaterial(), people.length);
-    this.crowdHead = new THREE.InstancedMesh(new THREE.SphereGeometry(0.15, 8, 6), new THREE.MeshLambertMaterial(), people.length);
-    const c = new THREE.Color();
-    const skins = ['#8D5A3B', '#E3B48F', '#5C3A28', '#C98F65', '#F0C9A8'];
-    this.crowd.forEach((p, i) => {
-      const k = Math.floor(r() * clothes.length);
-      p.fan = k < 6 ? -1 : k % 2;
-      this.crowdBody.setColorAt(i, c.set(clothes[k]).multiplyScalar(0.62));
-      this.crowdHead.setColorAt(i, c.set(skins[Math.floor(r() * skins.length)]).multiplyScalar(0.62));
-    });
-    this.crowdBody.frustumCulled = false;
-    this.crowdHead.frustumCulled = false;
-    this.scene.add(this.crowdBody, this.crowdHead);
-
-    // City blocks with lit windows.
-    const windows = canvasTexture(128, 256, (g, W, H) => {
-      g.fillStyle = '#0D1119';
-      g.fillRect(0, 0, W, H);
-      const q = rng(11);
-      for (let y = 8; y < H - 8; y += 16) {
-        for (let x = 8; x < W - 8; x += 16) {
-          const lit = q();
-          g.fillStyle = lit > 0.72 ? `rgba(255,214,150,${0.35 + q() * 0.6})` : lit > 0.62 ? 'rgba(170,205,255,0.5)' : 'rgba(40,48,64,0.8)';
-          g.fillRect(x, y, 8, 9);
-        }
-      }
-    });
-    for (let i = 0; i < 26; i++) {
-      const w = 6 + r() * 7;
-      const h = 9 + r() * 22;
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 6), new THREE.MeshBasicMaterial({ map: windows, color: new THREE.Color().setScalar(0.5 + r() * 0.35) }));
-      b.position.set(-84 + i * 6.8, h / 2 - 1, -38 - r() * 22);
-      this.scene.add(b);
-    }
-
-    // Floodlights.
-    const mast = new THREE.MeshStandardMaterial({ color: '#5B6474', roughness: 0.5, metalness: 0.6 });
-    const flare = glow('rgba(214,230,255,0.95)');
-    for (const x of [-17, 17]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 13, 10), mast);
-      pole.position.set(x, 6.5, -HALF_W - 9.6);
-      this.scene.add(pole);
-      for (let i = 0; i < 6; i++) {
-        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.5, 0.2), new THREE.MeshBasicMaterial({ color: '#F4F8FF' }));
-        lamp.position.set(x - 0.85 + (i % 3) * 0.85, 12.6 + Math.floor(i / 3) * 0.66, -HALF_W - 9.3);
-        this.scene.add(lamp);
-      }
-      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: flare, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.8 }));
-      halo.scale.setScalar(12);
-      halo.position.set(x, 12.9, -HALF_W - 9);
-      this.scene.add(halo);
-    }
+  _surroundings() {
+    streetSet.call(this);
   }
 
   _actors(home, away) {
     const teams = [home, away];
+    const assigned = Array.isArray(this.timeline.replay.roles);
     this.figures = this.timeline.players.map((p, i) => {
-      const f = new Footballer({ color: teams[p.team].colorHex, team: p.team, slot: p.slot, index: i });
+      const keeper = assigned && p.slot === 0;
+      const palette = assigned ? kit[p.team] : {
+        team: teams[p.team].displayName || kit[p.team].team,
+        main: teams[p.team].colorHex || kit[p.team].main,
+        light: teams[p.team].colorHex || kit[p.team].light,
+        keeper: teams[p.team].colorHex || kit[p.team].keeper,
+        ink: '#0E1116',
+        bottoms: '#1B2430',
+      };
+      const f = new Footballer({ team: p.team, slot: p.slot, index: i, keeper, palette });
       this.scene.add(f.root);
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.76, 40), new THREE.MeshBasicMaterial({ color: teams[p.team].colorHex, transparent: true, opacity: 0.55, depthWrite: false }));
+      const color = keeper ? palette.keeper : (teams[p.team].colorHex || palette.main);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.76, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = 0.022;
       this.scene.add(ring);
-      const wake = new Ribbon(20, ribbonMaterial(teams[p.team].colorHex));
+      const wake = new Ribbon(20, ribbonMaterial(color));
       this.scene.add(wake.mesh);
       return { f, ring, wake };
     });
@@ -513,6 +465,10 @@ export class FootballStage {
       cam.position.set(dir * lerp(6.4, 8.6, t), lerp(2.3, 1.75, t), lerp(10.4, 9.2, t));
       look = new THREE.Vector3(lerp(bx, dir * 17.5, 0.42), 1.0, lerp(bz, 0, 0.45) - 0.6);
       fov = portrait ? 64 : 40;
+    } else if (view.mode === 'lineup') {
+      cam.position.set(0, 2.35, 15.6);
+      look = new THREE.Vector3(0, 0.85, 0);
+      fov = portrait ? 52 : 32;
     } else if (view.mode === 'close') {
       const x = wx(mix(camera.nearX, s));
       const z = wz(mix(camera.nearY, s));
@@ -535,22 +491,6 @@ export class FootballStage {
     this.sun.position.set(look.x + 7, 24, 11);
     this.sun.target.position.set(look.x, 0, 0);
     this.sun.target.updateMatrixWorld();
-  }
-
-  _placeCrowd(s) {
-    const m = new THREE.Matrix4();
-    const goal = s.phase === PHASE.GOAL ? this.timeline.goals.findLast((g) => g.tick <= s.tick) : null;
-    const wild = goal ? clamp((s.tick - goal.tick) / 14, 0, 1) : 0;
-    this.crowd.forEach((p, i) => {
-      const joy = wild * (p.fan === goal?.team ? 1 : p.fan < 0 ? 0.45 : 0.04);
-      const hop = 0.035 * Math.sin(s.tick / 26 + p.beat) + joy * 0.42 * Math.abs(Math.sin(s.tick / 8 + p.beat));
-      m.makeScale(1, p.h, 1).setPosition(p.x, p.y + 0.45 + hop, p.z);
-      this.crowdBody.setMatrixAt(i, m);
-      m.makeScale(1, 1, 1).setPosition(p.x, p.y + 0.45 + p.h * 0.62 + hop, p.z);
-      this.crowdHead.setMatrixAt(i, m);
-    });
-    this.crowdBody.instanceMatrix.needsUpdate = true;
-    this.crowdHead.instanceMatrix.needsUpdate = true;
   }
 
   _placeFlight(s) {
@@ -643,7 +583,6 @@ export class FootballStage {
       }
       wake.set(pts, this.camera, (t) => 0.12 + 0.62 * t, (t) => 0.42 * t * t, true);
     });
-    this._placeCrowd(s);
     this._placeFlight(s);
     this._placeEffects(s);
     this.renderer.render(this.scene, this.camera);

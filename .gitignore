@@ -14,9 +14,11 @@ __pycache__/
 .env.*
 *.pem
 *.key
-doudizhu/logs/
+football/logs/
+football/bots/evaluations/
 broadcast/renders/
 football/replays/
+/dist/
 
 # Large Media / Model Weights
 *.mp4

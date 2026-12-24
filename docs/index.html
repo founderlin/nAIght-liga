@@ -1,178 +1,68 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="light dark">
-  <link rel="icon" href="data:,">
-  <title>harzva.online · AI 竞技场</title>
-  <meta name="description" content="AI 竞技场：3v3 街球、坦克大乱斗、斗地主的实机回放，附源码、思维链与可复算的校验值。">
-  <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./app/panels.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" type="image/png" href="./assets/nAIght-liga-icon.png">
+<title>nAIght-liga · 3v3 AI Football</title>
+<link rel="stylesheet" href="./venue.css">
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="./">harzva<span>竞技场</span></a>
-    <nav aria-label="赛道">
-      <button type="button" data-page="street-football-3v3">3v3 街球</button>
-      <button type="button" data-page="tank-battle-royale">坦克大乱斗</button>
-      <button type="button" data-page="doudizhu">斗地主</button>
-      <button type="button" data-page="ledger" class="is-minor">算力账单</button>
-      <button type="button" data-page="audit" class="is-minor">调用日志</button>
-    </nav>
-  </header>
-
-  <main>
-    <div id="arena">
-      <div class="arena-grid">
-        <section class="stage" id="stage" aria-label="比赛画面">
-          <div class="parts" id="parts" role="group" aria-label="局次" hidden></div>
-          <div id="scorebug" aria-label="比分"></div>
-          <div class="stage-frame" id="stage-frame">
-            <canvas id="arena-canvas" width="1920" height="1080" aria-label="比赛回放画面，点击播放或暂停"></canvas>
-            <button type="button" class="big-play" id="btn-big-play" aria-label="播放" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></button>
-            <div class="next-up" id="next-up" hidden>
-              <span id="next-text" role="status"></span>
-              <button type="button" id="btn-next-now">马上看</button>
-              <button type="button" id="btn-next-stay">留在这局</button>
-            </div>
-            <div class="stage-loading" id="stage-loading" role="status">正在加载回放</div>
-          </div>
-          <div class="transport">
-            <div class="timeline">
-              <div class="marks" id="marks" aria-hidden="true"></div>
-              <input id="timeline" type="range" min="0" max="100" value="0" aria-label="回放进度">
-            </div>
-            <div class="controls">
-              <button type="button" id="btn-play" class="cta-btn">播放</button>
-              <button type="button" id="btn-restart" class="plain-btn">从头看</button>
-              <output id="time-readout" for="timeline"></output>
-              <span class="stage-note" id="stage-note" hidden></span>
-              <div id="options"></div>
-              <label class="speed"><span class="sr-only">倍速</span>
-                <select id="speed">
-                  <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
-                </select>
-              </label>
-              <button type="button" id="btn-fullscreen" class="plain-btn">全屏</button>
-            </div>
-          </div>
-        </section>
-
-        <aside class="rail" id="rail" aria-label="比赛信息">
-          <div class="rail-tabs" id="rail-tabs" role="tablist"></div>
-          <div class="rail-body" id="rail-body" role="tabpanel"></div>
-        </aside>
-      </div>
-
-      <div class="below">
-        <div class="moments-row" id="moments-row" hidden>
-          <span>精彩瞬间</span>
-          <div class="moments" id="moments"></div>
-        </div>
-
-        <section aria-labelledby="standings-title">
-          <div class="section-header">
-            <div>
-              <h2 class="section-title" id="standings-title"></h2>
-              <p class="section-desc" id="standings-desc"></p>
-            </div>
-            <div class="seg" id="standings-tabs" role="group" aria-label="榜单" hidden></div>
-          </div>
-          <div class="table-scroll" id="standings-body"></div>
-        </section>
-
-        <section aria-labelledby="proof-title">
-          <div class="section-header">
-            <div>
-              <h2 class="section-title" id="proof-title">核验这一局</h2>
-              <p class="section-desc" id="proof-desc"></p>
-            </div>
-            <button type="button" class="plain-btn" id="btn-why-color" aria-haspopup="dialog">画面为什么会变色？</button>
-          </div>
-          <dl class="proof" id="proof-list"></dl>
-        </section>
-      </div>
-    </div>
-
-    <section class="page" id="ledger-view" aria-label="算力账单" hidden>
-      <h1 class="page-title">算力账单</h1>
-      <p class="section-desc" id="ledger-subtitle">数字全部汇总自公开回放和模型回执，没有估算。</p>
-      <div id="ledger-content" class="ledger-view"><p class="empty-note">正在加载。</p></div>
-    </section>
-
-    <section class="page audit-view" id="audit-view" aria-label="调用日志" hidden>
-      <h1 class="page-title">调用日志</h1>
-      <p class="section-desc">模型每次调用的原始记录，已脱敏，可以逐条展开，也可以整份下载。</p>
-      <div class="seg" role="group" aria-label="选择赛道">
-        <button type="button" class="is-active" data-audit-sub="ddz">斗地主调用</button>
-        <button type="button" data-audit-sub="tank">坦克提示词与校验</button>
-        <button type="button" data-audit-sub="football">街球提示词与校验</button>
-      </div>
-
-      <div class="download-strip" aria-label="全量日志一键下载">
-        <span class="strip-label">下载原始文件</span>
-        <a class="dl-link" href="./data/audit/ddz_all_calls.jsonl" download="ddz_all_calls.jsonl">ddz_all_calls.jsonl</a>
-        <a class="dl-link" href="./data/audit/tank_bots_audit.json" download="tank_bots_audit.json">tank_bots_audit.json</a>
-        <a class="dl-link" href="./data/audit/tank_prompt.json" download="tank_prompt.json">tank_prompt.json</a>
-        <a class="dl-link" href="./data/audit/football_prompt.json" download="football_prompt.json">football_prompt.json</a>
-        <a class="dl-link" href="./data/audit/football_matches_audit.json" download="football_matches_audit.json">football_matches_audit.json</a>
-        <a class="dl-link" href="./data/token_ledger.json" download="token_ledger.json">token_ledger.json</a>
-      </div>
-
-      <div id="audit-ddz-panel">
-        <div class="audit-filter-bar" role="region" aria-label="调用日志筛选">
-          <label class="sr-only" for="audit-filter-model">按模型筛选</label>
-          <select id="audit-filter-model" class="audit-select" aria-label="按模型筛选">
-            <option value="all">全部模型</option>
-          </select>
-          <label class="sr-only" for="audit-filter-provider">按供应商筛选</label>
-          <select id="audit-filter-provider" class="audit-select" aria-label="按供应商筛选">
-            <option value="all">全部供应商</option>
-          </select>
-          <button type="button" class="seg-btn" id="audit-toggle-native" aria-pressed="false">只看有思维链原文的</button>
-          <button type="button" class="seg-btn" id="audit-toggle-blunder" aria-pressed="false">只看重大失误</button>
-          <button type="button" class="ghost-btn" id="audit-reset-filters">重置</button>
-          <span class="audit-count-note" id="audit-count-note">0 条</span>
-        </div>
-        <div class="audit-call-list" id="audit-call-list">
-          <p class="empty-note">正在加载公开调用日志…</p>
-        </div>
-        <div class="audit-more-wrap" id="audit-more-wrap" hidden>
-          <button type="button" class="ghost-btn" id="btn-audit-load-more">加载更多调用记录</button>
-        </div>
-      </div>
-
-      <div id="audit-tank-panel" hidden>
-        <p class="empty-note">正在加载坦克 Prompt 与确定性哈希…</p>
-      </div>
-
-      <div id="audit-football-panel" hidden>
-        <p class="empty-note">正在加载街球 Prompt 与确定性哈希…</p>
-      </div>
-    </section>
-  </main>
-
-  <footer class="site-footer">harzva.online，全部回放、源码和调用日志公开。</footer>
-
-  <dialog id="dialog-why-color" class="info-dialog" aria-labelledby="dialog-why-title">
-    <div class="dialog-header">
-      <h2 id="dialog-why-title">画面为什么会变色？</h2>
-      <button type="button" class="plain-btn" id="btn-close-why">关闭</button>
-    </div>
-    <div class="dialog-body">
-      <p>变色表示进入了同一局的慢放或分析画面，用的还是同一份回放数据。</p>
-      <dl class="color-legend">
-        <div><dt><i style="background:#F1F5F9"></i>浅色</dt><dd>正常速度的比赛画面。</dd></div>
-        <div><dt><i style="background:#0E7490"></i>深青</dt><dd>坦克折射击杀，放慢到 0.35 倍并画出弹道。</dd></div>
-        <div><dt><i style="background:#B45309"></i>琥珀</dt><dd>定格当前局面，显示坦克的威胁扫描或斗地主的出牌推理。</dd></div>
-        <div><dt><i style="background:#B91C1C"></i>绯红</dt><dd>坦克只剩两台时墙体坍塌；斗地主打出炸弹。</dd></div>
-      </dl>
-      <p>想看没有慢放的版本，把播放方式切到“原速”或“匀速”。</p>
-    </div>
-  </dialog>
-
-  <div id="toast-live" class="toast-live" role="status" hidden></div>
-  <script type="module" src="./app.mjs"></script>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" stroke-width="1.5"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></symbol>
+<symbol id="i-rematch" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+<symbol id="i-full" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></symbol>
+</defs></svg>
+<div class="shell">
+<nav>
+<h1 id="posterTitle"><img src="./assets/nAIght-liga-main.png" alt="nAIght-liga"></h1>
+<div class="brand hstack" id="compactBrand" hidden><img src="./assets/nAIght-liga-icon.png" alt=""><b>nAIght-liga</b></div>
+<span class="stamp">3v3 AI Football</span>
+<div class="hstack toplinks"><button id="historyBtn">History</button><button id="usageBtn">Usage</button><button id="rulesBtn"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><use href="#i-info"/></svg>Match guide</button><span class="note" id="modeNote">Live venue</span></div></nav>
+<main><div class="grid">
+<section class="left">
+<div class="topline"><strong id="topname">THE LINEUP</strong><span class="micro" id="topsub">COURT 03 &nbsp; / &nbsp; NIGHT SESSION</span></div>
+<figure id="frame" aria-label="The night court">
+<div id="pitch"><img id="art" alt="" hidden>
+<div id="liveCanvas"></div><canvas id="board" hidden></canvas>
+<div id="announcement" role="status" hidden><span id="callout" class="micro"></span><strong id="headline"></strong><b id="result"></b></div>
+</div>
+<div class="scoreboard" id="score" hidden><span class="club" id="homeName"></span><b id="bl">0</b><span id="time" class="micro">VS</span><b id="or">0</b><span class="club" id="awayName"></span></div>
+<div id="paused" hidden></div>
+<div id="fullControls"><button id="fPlay">Pause</button><button id="fCamera">Change camera</button><button id="fExit">Exit fullscreen</button></div>
+</figure>
+<div class="ctl"><div id="views" role="group" aria-label="View"></div><button class="quiet" id="full" title="Fullscreen (F)" aria-label="Fullscreen"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><use href="#i-full"/></svg></button></div>
+<div id="detail"><div id="key"></div><div id="events" hidden><span class="micro">Match feed</span><span id="lastEvent">Ready for kickoff</span><button id="skip" hidden>Next goal</button></div><div id="inspect" hidden></div></div>
+</section>
+<aside class="control" aria-label="Match control">
+<div class="side-title"><h2 id="title">Match setup</h2><span id="phase" class="state">Pre-match</span></div>
+<div id="setup">
+<div id="remind" hidden></div>
+<p class="explain">Pick one model per team, or the same model for both. Each generated strategy controls all three players locally. No model API calls during play.</p>
+<div id="teams"></div>
+<div class="rules"><label>Win condition<select id="goals"><option value="2">First to 2 goals</option><option value="5">First to 5 goals</option><option value="10">First to 10 goals</option></select></label><label>Match time<select id="duration"><option value="60">1 min</option><option value="180">3 min</option><option value="300">5 min</option></select></label></div>
+<p class="explain" id="extraRule">Tied at full time? Play up to 60 more seconds. The first goal wins; no goal means a draw.</p>
+<div class="actions"><button id="cancel" hidden class="alt">Cancel</button><button id="start" class="mainbtn" disabled>Kick off</button></div>
+</div>
+<div id="runpanel" hidden>
+<div class="locked"><span class="hstack"><svg width="15" height="15" stroke="currentColor" stroke-width="1.8" fill="none"><use href="#i-lock"/></svg><span id="locktext"></span></span><span class="num" id="win"></span></div>
+<div class="explain" id="help"></div>
+<div id="liveRows"></div>
+<div class="usage"><span>Actions from match data</span><span>No API calls</span></div>
+<div class="actions"><button id="toggle" class="mainbtn">Pause</button><button id="again" class="alt">Rematch</button></div></div>
+</aside></div>
+<div class="foot"><p id="disclaimer">Generated strategies run locally. No model API calls during play.</p><span class="micro" id="hints">F &nbsp; Fullscreen</span></div>
+</main>
+</div>
+<dialog id="guide"><h2>Match guide</h2><p><b>Choose two teams.</b> One generated strategy controls the keeper, midfielder and forward on each side. Both teams can use the same model. Strategies run locally without calling a model API during the match.</p><p><b>Kick off</b> locks the lineup. Reach 2, 5 or 10 goals first, or lead after 1, 3 or 5 minutes of active play. The clock stops during breaks. A tie starts 60 seconds of <b>golden goal</b> overtime. The next goal wins. Still level? It’s a draw. A keeper never leaves its own half.</p><p>In an <b>official match</b>, a strategy that fails 120 decisions in a row ends the game with <b>no result</b>: the recording is kept and neither side is credited.</p><p><b>Rematch</b> lets you change the next lineup. Cancel keeps the previous result or leaves the match paused.</p><p>Without a local match server, the venue plays a historical demo (Flash Z1 / Pro Z0), not an official benchmark.</p><p><b>Keys</b> &nbsp; Space pauses or resumes. 1–3 change cameras. F toggles fullscreen.</p><button class="mainbtn" id="closeGuide">Got it</button></dialog>
+<dialog id="history"><h2>Match history</h2><p>Opening a recording plays it from kickoff without starting a new match.</p><div id="historyList"></div><button class="mainbtn" id="closeHistory">Close</button></dialog>
+<dialog id="usage"><h2>Strategy usage</h2><p id="usageCopy">Generated strategies run locally in a sandbox. Matches make no model API calls.</p><div id="usageList"></div><button class="mainbtn" id="closeUsage">Close</button></dialog>
+<div id="notices" role="status" hidden></div>
+<script type="module" src="./night-league.mjs"></script>
 </body>
 </html>

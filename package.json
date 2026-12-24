@@ -1,0 +1,13 @@
+{
+  "name": "naight-liga",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "node football/src/live-server.mjs",
+    "start": "node football/src/live-server.mjs",
+    "test": "npm --prefix football test",
+    "build": "node football/src/build-static.mjs",
+    "sync-player": "node broadcast/src/sync-player.mjs"
+  }
+}

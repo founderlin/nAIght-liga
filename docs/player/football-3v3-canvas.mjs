@@ -6,7 +6,7 @@
  * The picture is a 3D stage drawn into the 2D context; without WebGL it falls back to the tactical board.
  */
 import { FLAG, PHASE, predictBallPath } from './football-replay.mjs';
-import { eventLabel, footballTimeline, movementLabel, sampleFootball } from './football-timeline.mjs';
+import { eventLabelEn, footballTimeline, intentLabelEn, movementLabel, sampleFootball } from './football-timeline.mjs';
 import { FootballStage } from './football-3d.mjs';
 import { FONT_SANS, clamp, easeInOutCubic, easeOutCubic, fillRoundRect, resolveTimelineFrame } from './shared-utils.mjs';
 
@@ -36,7 +36,7 @@ const luminance = (hex) => {
 };
 const inkOn = (hex) => (luminance(hex) > 0.58 ? INK : '#FFFFFF');
 const alphaHex = (hex, a) => hex + Math.round(clamp(a, 0, 1) * 255).toString(16).padStart(2, '0');
-const teamName = (p) => p.nameZh || p.displayName;
+const teamName = (p) => p.displayName || p.nameZh;
 
 export function formatMatchClock(sec) {
   const s = Math.max(0, Math.floor(sec));
@@ -94,7 +94,7 @@ function drawCaptions(ctx, tl, s, W, H, labelPx, project) {
   if (!at) return;
   const color = teams[p.team].colorHex;
   if (p.flags & FLAG.SPRINT) {
-    pill(ctx, at.x * W, at.y * H - size * 0.5, '带球冲刺', { size: size * 0.86, bg: '#FFFFFF', fg: INK, alpha: 0.95 });
+    pill(ctx, at.x * W, at.y * H - size * 0.5, 'Dribbling at pace', { size: size * 0.86, bg: '#FFFFFF', fg: INK, alpha: 0.95 });
     return;
   }
   const x = at.x * W;
@@ -169,15 +169,15 @@ function drawGoalBanner(ctx, tl, s, W, H) {
   ctx.textAlign = 'center';
   ctx.fillStyle = inkOn(team.colorHex);
   ctx.font = `900 ${h * 0.5}px ${FONT_SANS}`;
-  ctx.fillText(eventLabel(g), x + w * 0.17, y + h * 0.53, w * 0.3);
+  ctx.fillText(eventLabelEn(g), x + w * 0.17, y + h * 0.53, w * 0.3);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#F8FAFC';
   ctx.font = `800 ${h * 0.34}px ${FONT_SANS}`;
-  const num = (id) => `${Number(id.split('#')[1]) + 1} 号`;
+  const num = (id) => `No. ${Number(id.split('#')[1]) + 1}`;
   ctx.fillText(g.playerId ? `${teamName(team)} ${num(g.playerId)}` : teamName(team), x + w * 0.38, y + h * 0.34, w * 0.38);
   ctx.fillStyle = '#A9B4C6';
   ctx.font = `600 ${h * 0.25}px ${FONT_SANS}`;
-  ctx.fillText(g.assistId ? `助攻 ${num(g.assistId)}` : `第 ${g.score[0] + g.score[1]} 球`, x + w * 0.38, y + h * 0.7, w * 0.38);
+  ctx.fillText(g.assistId ? `Assist ${num(g.assistId)}` : `Goal ${g.score[0] + g.score[1]}`, x + w * 0.38, y + h * 0.7, w * 0.38);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `900 ${h * 0.76}px ${FONT_NUM}`;
@@ -196,7 +196,7 @@ function drawReplayDressing(ctx, tl, seg, W, H) {
   ctx.font = `800 ${size}px ${FONT_SANS}`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'right';
-  const text = '慢动作回放';
+  const text = 'Slow-motion replay';
   const w = ctx.measureText(text).width + size * 1.4;
   fillRoundRect(ctx, W - w - size * 1.6, bar + size * 1.1, w, size * 1.9, size * 0.35, team.colorHex);
   ctx.fillStyle = inkOn(team.colorHex);
@@ -249,7 +249,7 @@ function drawFullTime(ctx, tl, W, H, progress) {
   ctx.textBaseline = 'middle';
   ctx.fillStyle = winner?.colorHex || '#F8FAFC';
   ctx.font = `900 ${unit * 0.034}px ${FONT_SANS}`;
-  ctx.fillText(winner ? `${teamName(winner)}赢下本局` : '本局战平', W / 2, H * 0.68);
+  ctx.fillText(winner ? `${teamName(winner)} wins` : 'Draw', W / 2, H * 0.68);
   const y = H * 0.82;
   ctx.font = `900 ${unit * 0.105}px ${FONT_NUM}`;
   ctx.fillStyle = '#FFFFFF';
@@ -369,7 +369,7 @@ function drawTactical(ctx, tl, s, W, H) {
     ctx.fillText(String(p.slot + 1), c.x, c.y + k);
     ctx.fillStyle = '#E2E8F0';
     ctx.font = `700 ${12.5 * k}px ${FONT_SANS}`;
-    ctx.fillText(p.intent || movementLabel(tl, s, i), c.x, c.y + 29 * k);
+    ctx.fillText(intentLabelEn(p.intent) || movementLabel(tl, s, i, 'en'), c.x, c.y + 29 * k);
   });
   const b = pt(s.ball.x, s.ball.y);
   ctx.beginPath();

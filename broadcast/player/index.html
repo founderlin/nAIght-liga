@@ -1,134 +1,39 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:,">
-  <title>Bot Studio AI 博弈转播引擎</title>
+  <title>nAIght-liga export player</title>
   <style>
-    :root {
-      --bg: #FFFFFF;
-      --surface: #F9F9F9;
-      --surface-hover: #F3F3F3;
-      --surface-active: #EEEFEF;
-      --heading: #202123;
-      --ink: #4E5052;
-      --muted: #646669;
-      --cta: #191C1D;
-      --cta-ink: #FFFFFF;
-      --focus: #2563EB;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #111315;
-        --surface: #181B1F;
-        --surface-hover: #22262C;
-        --surface-active: #2B3038;
-        --heading: #F8FAFC;
-        --ink: #CBD5E1;
-        --muted: #94A3B8;
-        --cta: #F8FAFC;
-        --cta-ink: #111315;
-      }
-    }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: #07090F;
-      font-family: "PingFang SC", "Hiragino Sans GB", "SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif;
-      color: var(--ink);
-    }
-    #stage-wrap {
-      width: 100%;
-      height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #07090F;
-    }
-    #arena-canvas {
-      display: block;
-      max-width: 100%;
-      max-height: 100%;
-      image-rendering: auto;
-    }
-    /* Optional human preview toolbar — hidden by default in headless capture mode (?preview=1 to show) */
-    #preview-hud {
-      position: fixed;
-      left: 16px;
-      right: 16px;
-      bottom: 14px;
-      display: none;
-      align-items: center;
-      gap: 12px;
-      padding: 10px 14px;
-      border-radius: 10px;
-      background: var(--surface);
-      color: var(--heading);
-      z-index: 20;
-    }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #07090F; color: #CBD5E1; font-family: "Helvetica Neue", Arial, sans-serif; }
+    #stage-wrap { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #07090F; }
+    #arena-canvas { display: block; max-width: 100%; max-height: 100%; }
+    #preview-hud { position: fixed; left: 16px; right: 16px; bottom: 14px; display: none; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 10px; background: #181B1F; color: #F8FAFC; z-index: 20; }
     #preview-hud.is-visible { display: flex; }
-    #preview-hud button,
-    #preview-hud select {
-      border: 0;
-      box-shadow: none;
-      background: transparent;
-      color: var(--heading);
-      font: 600 13px/1.2 inherit;
-      padding: 6px 10px;
-      border-radius: 6px;
-      cursor: pointer;
-    }
-    #preview-hud button:hover,
-    #preview-hud select:hover { background: var(--surface-hover); }
-    #preview-hud button.primary {
-      background: var(--cta);
-      color: var(--cta-ink);
-    }
-    #preview-hud button:focus-visible,
-    #preview-hud select:focus-visible,
-    #preview-hud input:focus-visible {
-      outline: 2px solid var(--focus);
-      outline-offset: 2px;
-    }
-    #scrubber { flex: 1; accent-color: var(--cta); }
-    #frame-readout {
-      font: 600 12px/1 ui-monospace, "SF Mono", Menlo, monospace;
-      color: var(--muted);
-      min-width: 112px;
-      text-align: right;
-    }
-    @media (forced-colors: active) {
-      #preview-hud { border: 1px solid CanvasText; }
-      #preview-hud button:focus-visible { outline: 2px solid Highlight; }
-    }
+    #preview-hud button, #preview-hud select { border: 0; background: transparent; color: #F8FAFC; font: 600 13px/1.2 inherit; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+    #preview-hud button.primary { background: #F8FAFC; color: #111315; }
+    #scrubber { flex: 1; }
+    #frame-readout { font: 600 12px/1 ui-monospace, Menlo, monospace; min-width: 112px; text-align: right; }
   </style>
 </head>
 <body>
-  <main id="stage-wrap" aria-label="AI 游戏转播画布">
+  <main id="stage-wrap" aria-label="nAIght-liga export canvas">
     <canvas id="arena-canvas" width="1920" height="1080"></canvas>
   </main>
-
-  <aside id="preview-hud" aria-label="回放预览控制条">
-    <button type="button" id="btn-play" class="primary">播放</button>
-    <input id="scrubber" type="range" min="0" max="0" value="0" aria-label="帧进度">
+  <aside id="preview-hud" aria-label="Replay preview controls">
+    <button type="button" id="btn-play" class="primary">Play</button>
+    <input id="scrubber" type="range" min="0" max="0" value="0" aria-label="Frame">
     <span id="frame-readout">0 / 0</span>
-    <select id="aspect-select" aria-label="画幅比例">
+    <select id="aspect-select" aria-label="Aspect ratio">
       <option value="16x9">16:9 (1920×1080)</option>
       <option value="9x16">9:16 (1080×1920)</option>
       <option value="3x4">3:4 (1080×1440)</option>
     </select>
   </aside>
-
   <script type="module">
     import { AssetStore, normalizeAspect, clamp } from './shared-utils.mjs';
-    import { renderTankFrame } from './tank-canvas.mjs';
-    import { renderDdzFrame } from './ddz-canvas.mjs';
-    import { renderDuel1v1Frame } from './duel-1v1-canvas.mjs';
-    import { renderBoss1v10Frame } from './boss-1v10-canvas.mjs';
-    import { renderGauntletKothFrame } from './gauntlet-koth-canvas.mjs';
     import { renderFootball3v3Frame } from './football-3v3-canvas.mjs';
 
     const canvas = document.getElementById('arena-canvas');
@@ -138,23 +43,11 @@
     const scrubber = document.getElementById('scrubber');
     const readout = document.getElementById('frame-readout');
     const aspectSelect = document.getElementById('aspect-select');
-
     const assets = new AssetStore('./assets');
-    const state = {
-      replay: null,
-      edl: null,
-      aspect: normalizeAspect('16x9'),
-      skin: null,
-      frameIdx: 0,
-      dpr: 1,
-      playing: false,
-      rafId: 0,
-      lastTs: 0,
-    };
+    const state = { replay: null, edl: null, aspect: normalizeAspect('16x9'), skin: null, frameIdx: 0, dpr: 1, playing: false, rafId: 0, lastTs: 0 };
 
     function applyCanvasSize(aspectObj, dprOverride) {
       state.aspect = aspectObj;
-      // Headless capture uses deviceScaleFactor=1 at exact output pixel size (1920x1080 / 1080x1920 / 1080x1440)
       const dpr = Number.isFinite(dprOverride) ? dprOverride : Math.min(2, window.devicePixelRatio || 1);
       state.dpr = dpr;
       const targetW = Math.round(aspectObj.width * dpr);
@@ -165,10 +58,7 @@
       }
       canvas.style.width = `${aspectObj.width}px`;
       canvas.style.height = `${aspectObj.height}px`;
-      const scaleFit = Math.min(
-        window.innerWidth / aspectObj.width,
-        window.innerHeight / aspectObj.height
-      );
+      const scaleFit = Math.min(window.innerWidth / aspectObj.width, window.innerHeight / aspectObj.height);
       if (scaleFit < 1) {
         canvas.style.width = `${Math.floor(aspectObj.width * scaleFit)}px`;
         canvas.style.height = `${Math.floor(aspectObj.height * scaleFit)}px`;
@@ -179,116 +69,61 @@
     function paintCurrent() {
       if (!state.replay || !state.edl) return;
       ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
-      const renderOpts = state.skin ? { skin: state.skin } : {};
-      if (state.replay.schema === 'botstudio.arena-boss-1v10/1' || state.replay.game === 'tank-boss-1v10') {
-        renderBoss1v10Frame(ctx, state.replay, state.edl, state.frameIdx, state.aspect, assets, renderOpts);
-      } else if (state.replay.schema === 'botstudio.arena-gauntlet-koth/1' || state.replay.game === 'tank-gauntlet-koth') {
-        renderGauntletKothFrame(ctx, state.replay, state.edl, state.frameIdx, state.aspect, assets, renderOpts);
-      } else if (state.replay.schema === 'botstudio.arena-duel-bo5/1' || state.replay.game === 'tank-duel-bo5') {
-        renderDuel1v1Frame(ctx, state.replay, state.edl, state.frameIdx, state.aspect, assets, renderOpts);
-      } else if (state.replay.game === 'tank-battle-royale') {
-        renderTankFrame(ctx, state.replay, state.edl, state.frameIdx, state.aspect, assets, renderOpts);
-      } else if (state.replay.game === 'doudizhu') {
-        renderDdzFrame(ctx, state.replay, state.edl, state.frameIdx, state.aspect, assets);
-      } else if (state.replay.game === 'street-football-3v3') {
-        renderFootball3v3Frame(ctx, state.replay, state.edl, state.frameIdx, state.aspect, assets, { hud: true, camera: state.skin });
-      } else {
-        ctx.fillStyle = '#07090F';
-        ctx.fillRect(0, 0, state.aspect.width, state.aspect.height);
-      }
+      renderFootball3v3Frame(ctx, state.replay, state.edl, state.frameIdx, state.aspect, assets, { hud: true, camera: state.skin });
       if (hud.classList.contains('is-visible')) {
         scrubber.value = String(state.frameIdx);
         readout.textContent = `${state.frameIdx} / ${Math.max(0, (state.edl.totalFrames || 1) - 1)}`;
       }
     }
 
-    // Canonical deterministic player API required by render-pw.mjs & verifier
     window.__arenaPlayer = {
       async load(replay, edl, aspect = '16x9', options = {}) {
-        state.playing = false;
-        if (state.rafId) {
-          cancelAnimationFrame(state.rafId);
-          state.rafId = 0;
+        if (replay?.game !== 'street-football-3v3' || (edl?.game && edl.game !== replay.game)) {
+          throw new Error('Expected a 3v3 football recording and matching edit');
         }
+        state.playing = false;
+        if (state.rafId) cancelAnimationFrame(state.rafId);
+        state.rafId = 0;
         state.replay = replay;
         state.edl = edl;
         state.skin = options?.skin || new URLSearchParams(window.location.search).get('skin') || null;
         state.frameIdx = 0;
         const aspectObj = normalizeAspect(aspect);
         applyCanvasSize(aspectObj);
-        await assets.preloadLogos([
-          ...(replay?.boss ? [replay.boss] : []),
-          ...(replay?.swarm || []),
-          ...(replay?.roster || []),
-          ...(replay?.fighters || []),
-          ...(replay?.participants || []),
-          ...(replay?.meta?.mirrorStandings || []),
-        ]);
-        if (replay?.game === 'doudizhu') {
-          await assets.preloadAllPokerCards();
-        }
+        await assets.preloadLogos(replay?.participants || []);
         if (hud.classList.contains('is-visible')) {
           scrubber.max = String(Math.max(0, (edl?.totalFrames || 1) - 1));
           aspectSelect.value = aspectObj.key;
         }
         paintCurrent();
-        return {
-          ok: true,
-          game: replay?.game,
-          aspect: aspectObj.key,
-          width: aspectObj.width,
-          height: aspectObj.height,
-          totalFrames: edl?.totalFrames || 0,
-        };
+        return { ok: true, game: replay?.game, aspect: aspectObj.key, width: aspectObj.width, height: aspectObj.height, totalFrames: edl?.totalFrames || 0 };
       },
-
       renderFrame(frameIdx) {
         const maxF = Math.max(0, (state.edl?.totalFrames || 1) - 1);
         state.frameIdx = clamp(Math.floor(Number(frameIdx) || 0), 0, maxF);
         paintCurrent();
         return state.frameIdx;
       },
-
       setSkin(skin) {
         state.skin = skin || null;
         paintCurrent();
         return state.skin;
       },
-
       getState() {
-        return {
-          game: state.replay?.game || null,
-          aspect: state.aspect.key,
-          skin: state.skin,
-          frameIdx: state.frameIdx,
-          totalFrames: state.edl?.totalFrames || 0,
-        };
+        return { game: state.replay?.game || null, aspect: state.aspect.key, skin: state.skin, frameIdx: state.frameIdx, totalFrames: state.edl?.totalFrames || 0 };
       },
     };
 
-    // Mandatory synchronous canvas redraw on resize (ui-web.md §4)
-    const ro = new ResizeObserver(() => {
-      applyCanvasSize(state.aspect);
-      paintCurrent();
-    });
-    ro.observe(document.documentElement);
+    new ResizeObserver(() => { applyCanvasSize(state.aspect); paintCurrent(); }).observe(document.documentElement);
 
-    // Optional interactive preview mode (?preview=1&replay=...&edl=...&aspect=...)
     const params = new URLSearchParams(window.location.search);
     if (params.get('preview') === '1') {
       hud.classList.add('is-visible');
-      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       btnPlay.addEventListener('click', () => {
         if (!state.edl) return;
-        if (state.playing) {
-          state.playing = false;
-          btnPlay.textContent = '播放';
-          cancelAnimationFrame(state.rafId);
-          return;
-        }
-        if (reducedMotion) return;
-        state.playing = true;
-        btnPlay.textContent = '暂停';
+        state.playing = !state.playing;
+        btnPlay.textContent = state.playing ? 'Pause' : 'Play';
+        if (!state.playing) { cancelAnimationFrame(state.rafId); return; }
         state.lastTs = performance.now();
         const fps = state.edl.fps || 60;
         const step = (ts) => {
@@ -299,7 +134,7 @@
             const next = state.frameIdx + Math.max(1, Math.round(dt * fps));
             if (next >= state.edl.totalFrames) {
               state.playing = false;
-              btnPlay.textContent = '播放';
+              btnPlay.textContent = 'Play';
               window.__arenaPlayer.renderFrame(state.edl.totalFrames - 1);
               return;
             }
@@ -311,20 +146,18 @@
       });
       scrubber.addEventListener('input', () => {
         state.playing = false;
-        btnPlay.textContent = '播放';
+        btnPlay.textContent = 'Play';
         window.__arenaPlayer.renderFrame(Number(scrubber.value));
       });
       aspectSelect.addEventListener('change', () => {
         applyCanvasSize(normalizeAspect(aspectSelect.value));
         paintCurrent();
       });
-
       const replayUrl = params.get('replay');
       const edlUrl = params.get('edl');
-      const aspectParam = params.get('aspect') || '16x9';
       if (replayUrl && edlUrl) {
         Promise.all([fetch(replayUrl).then((r) => r.json()), fetch(edlUrl).then((r) => r.json())])
-          .then(([r, e]) => window.__arenaPlayer.load(r, e, aspectParam))
+          .then(([r, e]) => window.__arenaPlayer.load(r, e, params.get('aspect') || '16x9'))
           .catch((err) => console.error('Preview load error:', err));
       }
     }

@@ -47,11 +47,50 @@ function smooth(src, radius) {
   return out;
 }
 
+function inferTouches(frames) {
+  const touches = [];
+  let lastOwner = null;
+  let lastDist = Infinity;
+  let foot = 'R';
+  for (const f of frames) {
+    const owner = f.ball.owner;
+    if (!owner) {
+      lastOwner = null;
+      lastDist = Infinity;
+      continue;
+    }
+    const p = f.players.find((q) => q.id === owner);
+    if (!p) continue;
+    const dist = Math.hypot(f.ball.x - p.x, f.ball.y - p.y);
+    if (owner !== lastOwner) {
+      lastOwner = owner;
+      lastDist = dist;
+      continue;
+    }
+    if (dist > lastDist && lastDist < 28) {
+      foot = foot === 'R' ? 'L' : 'R';
+      touches.push({ tick: f.tick, player: p.team * 3 + p.slot, foot });
+    }
+    lastDist = dist;
+  }
+  return touches;
+}
+
+function readTouches(replay, frames) {
+  if (Array.isArray(replay.touches) && replay.touches.length) {
+    return replay.touches.map((row) => (Array.isArray(row)
+      ? { tick: row[0], player: row[1], foot: row[2] }
+      : row));
+  }
+  return inferTouches(frames);
+}
+
 function build(source) {
   const replay = decodeFootballReplay(source);
   const { frames } = replay;
   const n = frames.length;
   const step = replay.track?.step || 2;
+  const origin = frames[0]?.tick ?? 1;
   const hz = (replay.meta?.tickRate || 60) / step;
 
   const players = frames[0].players.map((p0, idx) => {
@@ -88,20 +127,23 @@ function build(source) {
       who.actions.push({ type: e.type, tick: e.tick, start: e.tick + win[0], end: e.tick + win[1], event: e });
     }
     if (e.type === 'slide_tackle') byId.get(e.victimId)?.actions.push({ type: 'felled', tick: e.tick, start: e.tick, end: e.tick + 40, event: e });
-    const text = e.type === 'goal' ? '' : eventLabel(e);
+    const text = e.type === 'goal' ? '' : (eventLabel(e) ? eventLabelEn(e) : '');
     if (text && actor) labels.push({ tick: e.tick, end: e.tick + 52, text, playerId: e.playerId, type: e.type, style: e.style });
   }
 
   const flights = [];
-  const at = (tick) => clamp(Math.round((tick - 1) / step), 0, n - 1);
+  const at = (tick) => clamp(Math.round((tick - origin) / step), 0, n - 1);
   const kicks = replay.events.filter((e) => e.type === 'pass' || e.type === 'shot');
   const goals = replay.events.filter((e) => e.type === 'goal');
   kicks.forEach((e, k) => {
     const from = at(e.tick);
     const limit = Math.min(n - 1, k + 1 < kicks.length ? at(kicks[k + 1].tick) : n - 1, from + 90);
-    let to = from + 1;
-    while (to < limit && !frames[to].ball.owner && frames[to].phase !== PHASE.KICKOFF) to += 1;
-    const goal = goals.find((g) => g.tick >= e.tick && g.tick <= frames[to].tick + 2);
+    // A kick on the newest live frame has no later sample yet. Keep the flight open on that frame
+    // instead of reading past the end of the buffer.
+    let to = Math.min(from + 1, n - 1);
+    while (to < limit && frames[to] && !frames[to].ball.owner && frames[to].phase !== PHASE.KICKOFF) to += 1;
+    const endTick = frames[to]?.tick ?? frames[from].tick;
+    const goal = goals.find((g) => g.tick >= e.tick && g.tick <= endTick + 2);
     if (goal) to = Math.min(to, at(goal.tick + 14));
     flights.push({ from, to, startTick: e.tick, endTick: frames[to].tick, kind: e.type, style: e.style, playerId: e.playerId, team: byId.get(e.playerId).team, goal: Boolean(goal) });
   });
@@ -135,7 +177,8 @@ function build(source) {
     rollY[i] = rollY[i - 1] + (jump ? 0 : dy);
   }
 
-  return { replay, frames, step, count: n, players, byId, labels, flights, goals, camera, rollX, rollY };
+  const touches = readTouches(replay, frames);
+  return { replay, frames, step, origin, count: n, players, byId, labels, flights, goals, camera, rollX, rollY, touches };
 }
 
 export function footballTimeline(replay) {
@@ -154,7 +197,8 @@ export function mix(array, s) {
 
 /** Interpolated state at a (fractional) tick. `i`, `j`, `k` index the per-frame arrays above. */
 export function sampleFootball(tl, tick) {
-  const pos = clamp((tick - 1) / tl.step, 0, tl.count - 1);
+  const origin = tl.origin ?? tl.frames[0]?.tick ?? 1;
+  const pos = clamp((tick - origin) / tl.step, 0, tl.count - 1);
   const i = Math.floor(pos);
   const j = Math.min(tl.count - 1, i + 1);
   let k = pos - i;
@@ -177,18 +221,59 @@ export function sampleFootball(tl, tick) {
   };
 }
 
+const MOVE_EN = {
+  slide: 'Sliding', felled: 'Recovering', down: 'Getting up', stumble: 'Stumbling',
+  sprintBall: 'Dribbling at pace', sprint: 'Sprinting', runBall: 'Dribbling', run: 'Running',
+  walkBall: 'On the ball', walk: 'Moving', hold: 'Holding', reach: 'Challenging',
+};
+const EVENT_EN = {
+  steal: 'Stealing', slide: 'Sliding', slide_tackle: 'Slide tackle', slide_block: 'Blocking',
+  save: 'Saving', block: 'Blocking', post: 'Off the post', intercept: 'Intercepting',
+  pass: 'Passing', shot: 'Shooting', pass_complete: 'Pass completed', tackle_missed: 'Tackle missed',
+  wall_bounce: 'Off the wall', kickoff: 'Kickoff', full_time: 'Full time', time_cap: 'Time up', slide_evaded: 'Slide evaded',
+};
+
 /** What a player is visibly doing, in words. Used by labels, the tactical board and the side panel. */
-export function movementLabel(tl, s, idx) {
+export function movementLabel(tl, s, idx, lang = 'zh') {
   const p = s.players[idx];
   const act = tl.players[idx].actions.find((x) => s.tick >= x.start && s.tick <= x.end && x.type !== 'slide_evaded');
-  if (p.flags & FLAG.SLIDE) return '铲球';
-  if (act?.type === 'felled') return '被铲倒';
-  if (act && act.type !== 'slide') return eventLabel(act.event) || '伸脚抢球';
-  if (p.flags & FLAG.DOWN) return '起身';
-  if (p.flags & FLAG.STUMBLE) return '踉跄';
+  const en = lang === 'en';
+  if (p.flags & FLAG.SLIDE) return en ? MOVE_EN.slide : '铲球';
+  if (act?.type === 'felled') return en ? MOVE_EN.felled : '被铲倒';
+  if (act && act.type !== 'slide') return (en ? (EVENT_EN[act.type] || 'Challenging') : (eventLabel(act.event) || '伸脚抢球'));
+  if (p.flags & FLAG.DOWN) return en ? MOVE_EN.down : '起身';
+  if (p.flags & FLAG.STUMBLE) return en ? MOVE_EN.stumble : '踉跄';
   const v = mix(tl.players[idx].speed, s);
-  if (p.flags & FLAG.SPRINT) return p.hasBall ? '带球冲刺' : '冲刺';
-  if (v > 3.4) return p.hasBall ? '带球跑' : '跑动';
-  if (v > 0.5) return p.hasBall ? '控球' : '走动';
-  return '站位';
+  if (p.flags & FLAG.SPRINT) return p.hasBall ? (en ? MOVE_EN.sprintBall : '带球冲刺') : (en ? MOVE_EN.sprint : '冲刺');
+  if (v > 3.4) return p.hasBall ? (en ? MOVE_EN.runBall : '带球跑') : (en ? MOVE_EN.run : '跑动');
+  if (v > 0.5) return p.hasBall ? (en ? MOVE_EN.walkBall : '控球') : (en ? MOVE_EN.walk : '走动');
+  return en ? MOVE_EN.hold : '站位';
+}
+
+const INTENT_EN = {
+  追球: 'Chasing', 守门: 'Keeping goal', 二点球: 'Second ball', 收缩防线: 'Dropping back',
+  上抢: 'Pressing', 夹击: 'Doubling up', 反击前插: 'Counter run', 快速推进: 'Advancing',
+  飞身铲球: 'Sliding', 解围长传: 'Clearing', 伸脚抢断: 'Tackling', 弧线吊传: 'Lofted pass',
+  扑救: 'Saving', 抢落点: 'Attacking the drop', 前插: 'Running forward', 地面传球: 'Ground pass',
+  带球突进: 'Dribbling', 压上保护: 'Covering', 弧线搓传: 'Curved pass', 射门: 'Shooting',
+  弧线射门: 'Curved shot', 直塞反击: 'Through ball', 进球庆祝: 'Celebrating', 跟上庆祝: 'Joining the celebration',
+  走回中圈: 'Walking back', chase: 'Chasing', hold: 'Holding', support: 'Supporting',
+  Advance: 'Advancing', Chase: 'Chasing', Defend: 'Defending', press: 'Pressing',
+  cover: 'Covering', mark: 'Marking', Dribble: 'Dribbling', tackle: 'Tackling',
+  Shoot: 'Shooting', Midfield: 'Holding midfield', drive: 'Driving forward',
+  shoot: 'Shooting', pass: 'Passing',
+};
+
+export function intentLabelEn(intent) {
+  if (!intent) return '';
+  if (INTENT_EN[intent]) return INTENT_EN[intent];
+  return /[\u4e00-\u9fff]/.test(intent) ? '' : intent;
+}
+
+export function eventLabelEn(e) {
+  if (!e) return '';
+  if (e.type === 'pass') return e.style === 'curve' ? 'Curved pass' : e.style === 'lob' ? 'Lofted pass' : 'Pass';
+  if (e.type === 'shot') return e.style === 'curve' ? 'Curved shot' : e.style === 'lob' ? 'Chip shot' : 'Shot';
+  if (e.type === 'goal') return e.ownGoal ? 'Own goal' : e.bank ? 'Banked goal' : e.style === 'curve' ? 'Curved goal' : e.carried ? 'Carried goal' : 'Goal';
+  return EVENT_EN[e.type] || e.type;
 }

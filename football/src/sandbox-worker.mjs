@@ -8,6 +8,25 @@ import { idleTeamDecision, sanitizeTeamDecision } from './physics.mjs';
 
 const VM_TIMEOUT_MS = Number(workerData?.vmTimeoutMs) || 10;
 
+const NUMBERS = ['mx', 'my', 'kickDx', 'kickDy', 'kickPower', 'kickLoft', 'kickCurl'];
+const FLAGS = ['sprint', 'kick', 'tackle', 'slide'];
+
+// Inspect the serialized policy output before sanitization pads missing slots
+// or coerces malformed values. An explicit zero movement is a valid idle action.
+function decisionError(raw) {
+  if (!Array.isArray(raw?.players) || raw.players.length !== 3) return 'Expected exactly 3 player actions';
+  for (const [slot, action] of raw.players.entries()) {
+    if (!action || typeof action !== 'object' || Array.isArray(action) ||
+        !('mx' in action || 'my' in action || FLAGS.some((key) => key in action)) ||
+        NUMBERS.some((key) => key in action && !Number.isFinite(action[key])) ||
+        FLAGS.some((key) => key in action && typeof action[key] !== 'boolean') ||
+        ('intent' in action && typeof action.intent !== 'string')) {
+      return `Invalid player action at slot ${slot}`;
+    }
+  }
+  return null;
+}
+
 function transformBotSourceForVm(source) {
   let code = String(source || '');
   code = code.replace(/^```(?:javascript|js|mjs)?\s*/i, '').replace(/\s*```\s*$/, '');
@@ -145,17 +164,20 @@ parentPort.on('message', (msg) => {
     const outJson = decideScript.runInContext(context, { timeout: VM_TIMEOUT_MS });
     const elapsedMs = Number(process.hrtime.bigint() - startNs) / 1e6;
 
-    let parsed = null;
+    let parsed;
     try {
       parsed = JSON.parse(String(outJson));
-    } catch {
+    } catch (err) {
+      if (msg.validateActions) throw err;
       parsed = idleTeamDecision();
     }
+    const error = msg.validateActions ? decisionError(parsed) : null;
 
     parentPort.postMessage({
       type: 'decision',
       reqId: msg.reqId,
-      ok: true,
+      ok: !error,
+      error,
       elapsedMs,
       decision: sanitizeTeamDecision(parsed),
     });
@@ -165,6 +187,7 @@ parentPort.on('message', (msg) => {
       type: 'decision',
       reqId: msg.reqId,
       ok: false,
+      timedOut: err?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT',
       elapsedMs,
       error: err instanceof Error ? err.message : String(err),
       decision: idleTeamDecision(),

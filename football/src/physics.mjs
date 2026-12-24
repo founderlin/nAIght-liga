@@ -1,10 +1,31 @@
-// Deterministic 60fps 3v3 cage street football, rules street-football-3v3/2.
-// Bit-reproducible for a given seed and team decisions. The seed drives the coin toss, kickoff
-// positions, kicking error and the outcome of challenges, so different seeds are different matches.
+// Deterministic 60fps 3v3 cage street football.
+// Bit-reproducible for a given seed, rules version and team decisions. The seed drives the coin toss,
+// kickoff positions, kicking error and the outcome of challenges, so different seeds are different matches.
+//
+// Rules are versioned separately from graphics. Only the current version is accepted:
+//   /4  live matches: carrying the ball over the line scores, each player has a fixed role with the
+//       keeper starting in goal and never leaving its own half
+//   /2 and /3 are retired and no longer accepted.
 
 import { FLAG, PHASE, encodeTrack } from '../../broadcast/player/football-replay.mjs';
 
-export const RULES_VERSION = 'street-football-3v3/2';
+export const LIVE_RULES = 'street-football-3v3/4';
+const RULES = {
+  [LIVE_RULES]: { live: true, carriedGoals: true, roles: ['keeper', 'midfielder', 'forward'], keeperOwnHalf: true },
+};
+/** Consecutive failed decisions that end an official match with no result. */
+export const RUNTIME_ERROR_LIMIT = 120;
+
+/**
+ * Consecutive failed decisions after one sandbox result. Invalid output or a thrown exception
+ * extends the run, a timeout leaves it unchanged, and any real decision clears it.
+ */
+export function nextFaultRun(previous, res) {
+  if (res.error && !res.strike && !res.tko) return previous + 1;
+  return res.error || res.strike ? previous : 0;
+}
+/** Running distance between two touches of a dribble, in px. */
+export const TOUCH_SPACING = 21 * Math.PI;
 
 // 24 px = 1 m. Heights (ball z, goalHeight) use the same scale.
 export const ARENA_CONFIG = Object.freeze({
@@ -58,10 +79,16 @@ export const ARENA_CONFIG = Object.freeze({
   kickoffFreezeTicks: 54,
   goalPauseTicks: 126,
   fullTimeTicks: 150,
-  // A game ends when one side reaches scoreToWin. The time cap only stops two teams that cannot score.
-  scoreToWin: 10,
-  maxMatchSec: 900,
+  scoreToWin: 2,
+  maxMatchSec: 60,
+  overtimeSec: 60,
 });
+
+export function matchConfig({ scoreToWin = ARENA_CONFIG.scoreToWin, maxMatchSec = ARENA_CONFIG.maxMatchSec } = {}) {
+  if (![2, 5, 10].includes(scoreToWin)) throw new Error('invalid_score_target');
+  if (![60, 180, 300].includes(maxMatchSec)) throw new Error('invalid_match_time');
+  return { ...ARENA_CONFIG, scoreToWin, maxMatchSec };
+}
 
 export function round1(v) {
   return Math.round(v * 10) / 10;
@@ -387,8 +414,12 @@ export class FootballMatchEngine {
     participants,
     matchId = `football_seed_${seed}`,
     tournamentId = 'street_football_3v3',
+    rulesVersion = LIVE_RULES,
     config = ARENA_CONFIG,
   }) {
+    if (!RULES[rulesVersion]) throw new Error(`Unknown rules version: ${rulesVersion}`);
+    this.rulesVersion = rulesVersion;
+    this.rules = RULES[rulesVersion];
     this.seed = seed >>> 0;
     this.matchId = matchId;
     this.tournamentId = tournamentId;
@@ -400,11 +431,16 @@ export class FootballMatchEngine {
 
     this.tick = 0;
     this.clockTicks = 0;
+    this.isOvertime = false;
+    this.finishReason = null;
     this.finished = false;
     this.winnerId = null;
     this.forfeitId = null;
+    this.abandoned = null;
     this.score = [0, 0];
     this.events = [];
+    /** Every dribble touch: which player, which foot, and when. */
+    this.touches = [];
     this.possessionTicks = [0, 0];
     this.distance = [0, 0, 0, 0, 0, 0];
 
@@ -421,6 +457,7 @@ export class FootballMatchEngine {
         teamId: spec.id,
         team,
         slot,
+        role: this.rules.roles?.[slot] ?? null,
         stamina: 1,
         action: { ...IDLE_ACTION },
       })),
@@ -470,6 +507,10 @@ export class FootballMatchEngine {
       const depth = kicker ? 22 : p.slot === 1 ? 250 : p.team === team ? 90 : 190;
       p.x = cx - dir * depth + (kicker ? 0 : jitter());
       p.y = cy + (p.slot - 1) * (p.team === team ? 130 : 96) + (kicker ? 0 : jitter());
+      if (p.role === 'keeper') {
+        p.x = cx - dir * (cx - 40);
+        p.y = cy + jitter() * 0.4;
+      }
       p.vx = 0;
       p.vy = 0;
       p.facing = p.team === 0 ? 0 : Math.PI;
@@ -499,6 +540,7 @@ export class FootballMatchEngine {
     const c = this.config;
     const pack = (p) => ({
       id: p.id, slot: p.slot,
+      ...(p.role && { role: p.role }),
       x: round2(p.x), y: round2(p.y), vx: round2(p.vx), vy: round2(p.vy),
       stamina: round2(p.stamina),
       hasBall: this.ball.ownerId === p.id,
@@ -511,6 +553,10 @@ export class FootballMatchEngine {
       tick: this.tick,
       timeSec: round3(this.timeSec),
       scoreToWin: c.scoreToWin,
+      ...(this.rules.live && {
+        maxMatchSec: c.maxMatchSec, overtimeSec: c.overtimeSec, isOvertime: this.isOvertime,
+        remainingSec: round3(Math.max(0, c.maxMatchSec + (this.isOvertime ? c.overtimeSec : 0) - this.timeSec)),
+      }),
       rngSeed: (this.seed ^ Math.imul(this.tick, 2654435761) ^ Math.imul(self.seat + 1, 1597334677)) >>> 0,
       cage: { width: c.arenaWidth, height: c.arenaHeight, bevel: c.bevel, goalHalf: c.goalHalf, goalHeight: c.goalHeight, goalY: c.arenaHeight / 2 },
       score: { home: this.score[0], away: this.score[1] },
@@ -524,6 +570,7 @@ export class FootballMatchEngine {
       },
       self: {
         id: self.id, seat: self.seat, attackDir: self.seat === 0 ? 1 : -1, score: this.score[self.seat],
+        ...(this.rules.keeperOwnHalf && { keeperXRange: self.seat === 0 ? [0, c.arenaWidth / 2] : [c.arenaWidth / 2, c.arenaWidth] }),
         players: this.teamPlayers(self.seat).map(pack),
       },
       opponents: { id: opp.id, seat: opp.seat, players: this.teamPlayers(opp.seat).map(pack) },
@@ -557,18 +604,29 @@ export class FootballMatchEngine {
         tx = isScorer ? cornerX : scorer.x - (goal.team === 0 ? 34 : -34);
         ty = isScorer ? cornerY : scorer.y + (p.slot - 1) * 30;
         pace = isScorer ? 0.95 : 0.85;
-        p.action.intent = isScorer ? '进球庆祝' : '跟上庆祝';
+        p.action.intent = this.rules.roles ? 'celebrate' : (isScorer ? '进球庆祝' : '跟上庆祝');
       } else {
-        tx = p.team === 0 ? W / 2 - 170 : W / 2 + 170;
-        ty = H / 2 + (p.slot - 1) * 110;
+        const back = p.role === 'keeper' ? W / 2 - 40 : 170;
+        tx = p.team === 0 ? W / 2 - back : W / 2 + back;
+        ty = p.role === 'keeper' ? H / 2 : H / 2 + (p.slot - 1) * 110;
         pace = 0.38;
-        p.action.intent = '走回中圈';
+        p.action.intent = this.rules.roles ? 'walkBack' : '走回中圈';
       }
       const d = Math.hypot(tx - p.x, ty - p.y);
       if (d > 10) {
         p.action.mx = ((tx - p.x) / d) * pace;
         p.action.my = ((ty - p.y) / d) * pace;
       }
+    }
+  }
+
+  /** /4: a keeper stays in its own half whatever the policy, a slide or a collision asks for. */
+  _holdKeeper(p) {
+    if (!this.rules.keeperOwnHalf || p.role !== 'keeper') return;
+    const mid = this.config.arenaWidth / 2;
+    if (p.team === 0 ? p.x > mid : p.x < mid) {
+      p.x = mid;
+      if (p.team === 0 ? p.vx > 0 : p.vx < 0) p.vx = 0;
     }
   }
 
@@ -641,6 +699,7 @@ export class FootballMatchEngine {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       resolveCage(p, c.playerRadius, this.cage, c, { bounce: false, allowGoalMouth: false });
+      this._holdKeeper(p);
       if (p.kickCd > 0) p.kickCd -= 1;
       if (p.tackleCd > 0) p.tackleCd -= 1;
       if (p.slideCd > 0) p.slideCd -= 1;
@@ -667,6 +726,7 @@ export class FootballMatchEngine {
         resolveCage(b, c.playerRadius, this.cage, c, { bounce: false });
       }
     }
+    for (const p of this.players) this._holdKeeper(p);
   }
 
   _pressure(p) {
@@ -774,6 +834,13 @@ export class FootballMatchEngine {
     this.ball.spin = 0;
     this.ownedSince = 0;
     p.dribble = 0;
+    this._touch(p, 0);
+  }
+
+  _touch(p, count) {
+    p.touchCount = count;
+    if (!this.rules.roles) return;
+    this.touches.push({ tick: this.tick, player: p.index, foot: count % 2 ? 'L' : 'R' });
   }
 
   _carryBall(owner) {
@@ -790,6 +857,8 @@ export class FootballMatchEngine {
     this.ball.vz = 0;
     containBallInCage(this.ball, c);
     this.ownedSince += 1;
+    const count = Math.floor(owner.dribble / TOUCH_SPACING);
+    if (count > owner.touchCount) this._touch(owner, count);
   }
 
   _flyBall() {
@@ -881,6 +950,7 @@ export class FootballMatchEngine {
     const isSave = guarding && onTarget;
     this._event(isSave ? 'save' : 'block', {
       playerId: best.id, teamId: best.teamId, shooterId: this.kick.playerId,
+      ...(this.rules.live && isSave && this.kick.type === 'shot' && { shotTick: this.kick.tick }),
       x: round1(b.x), y: round1(b.y), z: round1(b.z), side: (b.x - best.x) * -Math.sin(best.facing) + (b.y - best.y) * Math.cos(best.facing) > 0 ? 1 : -1,
     });
     if (isSave) {
@@ -911,7 +981,8 @@ export class FootballMatchEngine {
     this._give(p);
   }
 
-  _checkGoal() {
+  /** `carrier` is the player running the ball over the line, or null when it was struck. */
+  _checkGoal(carrier = null) {
     const c = this.config;
     const b = this.ball;
     if (Math.abs(b.y - c.arenaHeight / 2) > c.goalHalf || b.z > c.goalHeight) return;
@@ -919,7 +990,11 @@ export class FootballMatchEngine {
     if (team === null) return;
     b.inNet = true;
     this.score[team] += 1;
-    const kick = this.kick;
+    const kick = carrier ? { playerId: carrier.id, team: carrier.team, style: 'carry', bounces: 0 } : this.kick;
+    if (carrier) {
+      b.ownerId = null;
+      b.spin = 0;
+    }
     const scorer = kick && kick.team === team ? kick : null;
     const assist = scorer && this.assist && this.assist.playerId !== scorer.playerId && this.tick - this.assist.tick < 300 ? this.assist : null;
     this.lastGoal = this._event('goal', {
@@ -931,6 +1006,9 @@ export class FootballMatchEngine {
       bank: Boolean(scorer?.bounces),
       style: scorer?.style ?? null,
       ownGoal: !scorer,
+      ...(this.rules.live && scorer?.type === 'shot' && { shotTick: scorer.tick }),
+      ...(this.isOvertime && { golden: true }),
+      ...(carrier && { carried: true, ...(!scorer && { conceder: carrier.id }) }),
       score: [...this.score],
       y: round1(b.y),
       z: round1(b.z),
@@ -940,10 +1018,12 @@ export class FootballMatchEngine {
   }
 
   _endMatch(type, extra = {}) {
+    this.finishReason = type;
     this.phase = PHASE.FULL_TIME;
     this.phaseTicks = this.config.fullTimeTicks;
-    this.winnerId = this.forfeitId
-      ? this.participants.find((p) => p.id !== this.forfeitId).id
+    this.winnerId = type === 'abandoned' ? null
+      : this.forfeitId
+        ? this.participants.find((p) => p.id !== this.forfeitId).id
       : this.score[0] === this.score[1] ? null : this.participants[this.score[0] > this.score[1] ? 0 : 1].id;
     this._event(type, { score: [...this.score], winnerId: this.winnerId, ...extra });
   }
@@ -954,8 +1034,35 @@ export class FootballMatchEngine {
     this._endMatch('tko', { teamId, reason });
   }
 
+  /**
+   * End the match with no result: the recording is kept and neither side is credited.
+   * A second fault in the same tick is recorded without changing the outcome.
+   */
+  abandon(teamId, reason, extra = {}) {
+    if (this.phase === PHASE.FULL_TIME) {
+      if (this.abandoned) {
+        this.abandoned.teamIds.push(teamId);
+        this._event('strategy_fault', { teamId, reason, ...extra });
+      }
+      return;
+    }
+    this.abandoned = { reason, teamIds: [teamId] };
+    this._endMatch('abandoned', { teamId, reason, ...extra });
+  }
+
   _checkClock() {
-    if (this.timeSec >= this.config.maxMatchSec) this._endMatch('time_cap');
+    const { maxMatchSec, overtimeSec, tickRate, scoreToWin } = this.config;
+    // Resolve the goal before the whistle, including the very last playable tick.
+    if (this.isOvertime) {
+      if (this.phase === PHASE.GOAL) this._endMatch('golden_goal');
+      else if (this.clockTicks >= (maxMatchSec + overtimeSec) * tickRate) this._endMatch('overtime_draw');
+      return;
+    }
+    if (Math.max(...this.score) >= scoreToWin) return; // celebration, then full_time
+    if (this.clockTicks < maxMatchSec * tickRate) return;
+    if (this.score[0] !== this.score[1]) return this._endMatch('time_cap');
+    this.isOvertime = true;
+    this._event('overtime', { score: [...this.score], overtimeSec });
   }
 
   step(decisionsByTeamId = {}) {
@@ -972,12 +1079,13 @@ export class FootballMatchEngine {
       if (owner) {
         this._carryBall(owner);
         this.possessionTicks[owner.team] += 1;
+        if (this.rules.carriedGoals) this._checkGoal(owner);
       } else {
         this._flyBall();
         this._checkGoal();
         if (this.phase === PHASE.LIVE) this._contactFreeBall();
       }
-      if (this.phase === PHASE.LIVE) this._checkClock();
+      this._checkClock();
     } else {
       this._scriptDeadBall();
       this.phaseTicks -= 1;
@@ -1044,7 +1152,8 @@ export class FootballMatchEngine {
         displayName: p.displayName || p.id,
         goals: this.score[p.seat],
         shots: count('shot', p.id),
-        shotsOnTarget: count('goal', p.id, (e) => !e.ownGoal) + count('save', opp),
+        shotsOnTarget: new Set(this.events.filter((e) => e.shotTick != null && ((e.type === 'goal' && e.teamId === p.id)
+          || (e.type === 'save' && e.teamId === opp))).map((e) => e.shotTick)).size,
         passes,
         passesCompleted: count('pass_complete', p.id),
         lobPasses: count('pass', p.id, (e) => e.style !== 'ground'),
@@ -1067,7 +1176,7 @@ export class FootballMatchEngine {
     return {
       schema: 'botstudio.arena-replay/1',
       game: 'street-football-3v3',
-      rulesVersion: RULES_VERSION,
+      rulesVersion: this.rulesVersion,
       meta: {
         matchId: this.matchId,
         tournamentId: this.tournamentId,
@@ -1076,6 +1185,10 @@ export class FootballMatchEngine {
         durationSec: round2(this.tick * c.dt),
         clockSec: round2(this.timeSec),
         scoreToWin: c.scoreToWin,
+        maxMatchSec: c.maxMatchSec,
+        overtimeSec: this.rules.live ? c.overtimeSec : 0,
+        ...(this.rules.keeperOwnHalf && { keeperOwnHalf: true }),
+        isOvertime: this.isOvertime,
         arena: { width: c.arenaWidth, height: c.arenaHeight, bevel: c.bevel, goalHalf: c.goalHalf, goalHeight: c.goalHeight, goalDepth: c.goalDepth },
         score: [...this.score],
         trajectorySha256,
@@ -1095,18 +1208,24 @@ export class FootballMatchEngine {
         evalMode: p.evalMode || 'baseline',
         style: p.style || null,
         codeSha256: p.codeSha256 || '',
+        ...(p.promptHash && { promptHash: p.promptHash }),
+        ...(p.batchId && { batchId: p.batchId, systemPromptHash: p.systemPromptHash }),
+        ...(p.model && { model: p.model, resolvedModel: p.resolvedModel || p.model }),
       })),
+      ...(this.rules.roles && { roles: this.rules.roles, touches: this.touches.map((t) => [t.tick, t.player, t.foot]) }),
       track: encodeTrack({ rows: this.rows, ticks: this.rowTicks, step: c.recordStep, intents: this.intentTable }),
       events: this.events,
       highlights: buildReplayHighlights(this.events),
       summary: {
         winnerId: this.winnerId,
         forfeitId: this.forfeitId,
+        finishReason: this.finishReason,
+        ...(this.abandoned && { abandoned: this.abandoned }),
         score: [...this.score],
         matchStats,
         placements: this.participants.map((p) => ({
           id: p.id,
-          rank: this.winnerId === null || this.winnerId === p.id ? 1 : 2,
+          rank: this.abandoned ? null : this.winnerId === null || this.winnerId === p.id ? 1 : 2,
           score: this.score[p.seat],
           cpuStrikes: cpuStatsById[p.id]?.cpuStrikes || 0,
         })),
