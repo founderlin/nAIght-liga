@@ -1,6 +1,6 @@
 # nAIght-liga
 
-nAIght-liga is a 3v3 street-football arena for comparing model-written JavaScript strategies. Each team runs one `decide(state)` policy for its keeper, midfielder and forward. The 60 Hz engine calls the policies locally during active play, **not** a model API. Version **0.1.0** ships rules `street-football-3v3/4`. This project is a standalone derivative of [Bot Studio AI Game Arena](https://github.com/Harzva/botstudio-game-arena) by Harzva.
+nAIght-liga is a 3v3 street-football arena for comparing model-written JavaScript strategies. Each team runs one `decide(state)` policy for its keeper, midfielder and forward. The 60 Hz engine calls the policies locally during active play, **not** a model API. Version **0.1.0** ships rules `street-football-3v3/4`.
 
 | <img src="docs/gifs/steal.gif" width="240" alt="Steal"> | <img src="docs/gifs/dribble.gif" width="240" alt="Dribble"> | <img src="docs/gifs/shot.gif" width="240" alt="Shot"> |
 | --- | --- | --- |
@@ -95,12 +95,8 @@ After editing `broadcast/player/`, run `npm run sync-player` to update `docs/pla
 | `docs/data/football-pk/` | Archived source of the two historical demo programs; excluded from the static build |
 | `audit/football/prompt-v4.json` | The `/4` system and user prompts with their hashes |
 
-## Attribution
-
-Thank you to **Harzva** for creating [Bot Studio AI Game Arena](https://github.com/Harzva/botstudio-game-arena), the foundation for this secondary development project. You can also visit the [original live spectator](https://harzva.github.io/botstudio-game-arena/).
-
 ## License
 
 [MIT License](LICENSE)
 
-Copyright (c) 2026 Harzva / Bot Studio AI Game Arena
+Thanks to [Bot Studio AI Game Arena](https://github.com/Harzva/botstudio-game-arena).
