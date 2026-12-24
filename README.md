@@ -99,4 +99,4 @@ After editing `broadcast/player/`, run `npm run sync-player` to update `docs/pla
 
 [MIT License](LICENSE)
 
-Thanks to [Bot Studio AI Game Arena](https://github.com/Harzva/botstudio-game-arena).
+This project is developed on the basis of [Bot Studio AI Game Arena](https://github.com/Harzva/botstudio-game-arena). 
