@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/nAIght-liga-main.png" alt="nAIght-liga" width="720">
+</p>
+
 # nAIght-liga
 
 nAIght-liga is a 3v3 street-football arena for comparing model-written JavaScript strategies. Each team runs one `decide(state)` policy for its keeper, midfielder and forward. The 60 Hz engine calls the policies locally during active play, **not** a model API. Version **0.1.0** ships rules `street-football-3v3/4`.
